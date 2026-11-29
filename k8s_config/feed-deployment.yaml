@@ -16,6 +16,21 @@ spec:
       labels:
         app: presto-feed
     spec:
+      # Stateless: bricktop first (amd64, tainted chuck.io/amd64), then off
+      # brick2000 (the storage node); soft, so the Pis take it if bricktop is down.
+      tolerations:
+      - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+              - {key: kubernetes.io/arch, operator: In, values: [amd64]}
+          - weight: 50
+            preference:
+              matchExpressions:
+              - {key: chuck.io/storage-node, operator: NotIn, values: ["true"]}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
