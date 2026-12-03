@@ -97,68 +97,52 @@ class FakeDisplay:
 
 
 class Pens:
-    faint, amber = "faint", "amber"
+    red, phosphor = "red", "phosphor"
 
 
-def test_padlock():
-    lock = kidlock.KidLock(True)
+def _drawn(lock):
     d = FakeDisplay()
     lock.draw(d, Pens)
-    assert d.pixels and {p for p, _, _ in d.pixels} == {"faint"}
-    assert all(0 <= x < 240 and 0 <= y < 240 for _, x, y in d.pixels)
+    return d.pixels
+
+
+def test_padlock_red_and_shut_then_green_and_open():
+    lock = kidlock.KidLock(True)
+    shut = _drawn(lock)
+    assert {p for p, _, _ in shut} == {"red"}
+    assert all(0 <= x < 240 and 0 <= y < 240 for _, x, y in shut)
     lock.tap(*TL, 0)
-    d.pixels.clear()
-    lock.draw(d, Pens)
-    assert {p for p, _, _ in d.pixels} == {"amber"}
+    assert {p for p, _, _ in _drawn(lock)} == {"red"}  # mid-unlock: still locked
     unlock(lock, [TL, TR, BR, BL])
-    d.pixels.clear()
-    lock.draw(d, Pens)
-    assert d.pixels == []
+    opened = _drawn(lock)
+    assert {p for p, _, _ in opened} == {"phosphor"}
+    assert {(x, y) for _, x, y in opened} != {(x, y) for _, x, y in shut}  # it looks open
 
 
-def test_lock_button_locks_at_once():
+def test_shackle_shut_and_open():
+    right_leg = 5
+    assert kidlock.LOCKED[3][right_leg] == "#"  # shut: the right leg reaches the body
+    assert kidlock.UNLOCKED[3][right_leg] == "."  # open: lifted out
+    assert len(kidlock.LOCKED) == len(kidlock.UNLOCKED)
+
+
+def test_no_padlock_when_off():
+    assert _drawn(kidlock.KidLock(False)) == []
+
+
+def test_lock_by_tapping_the_padlock():
     lock = kidlock.KidLock(True)
     unlock(lock, [TL, TR, BR, BL])
+    x, y = kidlock.PADLOCK_AT
+    assert lock.hit(x + 3, y + 4)
+    assert not lock.hit(120, 5)  # the up arrow's band stays the up arrow's
+    assert not lock.hit(*MIDDLE)
     assert lock.lock() and lock.locked
     assert not lock.lock()  # already locked
     assert not kidlock.KidLock(False).lock()  # off: never locks
+    assert not kidlock.KidLock(False).hit(x + 3, y + 4)
 
 
-def _home(lock):
-    from neon import home
-
-    h = home.Home.__new__(home.Home)  # no display: only the buttons' hit tests
-
-    class Ctx:
-        leds = object()
-
-    Ctx.kidlock = lock
-    h.ctx, h.dirty = Ctx, False
-    return h
-
-
-def test_homes_lock_button_beside_led(monkeypatch):
-    from neon import home, nav
-
-    monkeypatch.setattr(home.time, "ticks_ms", lambda: 0, raising=False)  # MicroPython's
-
-    x, y, w, h = home.LOCK_BOX
-    lx, _, lw, _ = home.LED_BOX
-    assert x >= lx + lw + home.LED_SLOP  # clear of LED's own box and slop
-    assert nav.zone(x + w // 2, y + h // 2) == "down"  # in the band: Home claims it
-    assert not home._hit(home.LOCK_BOX, home.LED_SLOP, home.W // 2, home.H - 4)  # the down arm still opens
-
-    lock = kidlock.KidLock(True)
-    unlock(lock, [TL, TR, BR, BL])
-    page = _home(lock)
-    cx, cy = x + w // 2, y + h // 2
-    assert page.claims(cx, cy)
-    page.tap(cx, cy)
-    assert lock.locked and page.dirty
-
-
-def test_no_lock_button_when_the_kid_lock_is_off():
-    from neon import home
-
-    x, y, w, h = home.LOCK_BOX
-    assert not _home(kidlock.KidLock(False)).claims(x + w // 2, y + h // 2)
+def test_padlock_tap_box_inside_the_unlock_corner():
+    bx, by, bw, bh = kidlock.TAP_BOX
+    assert kidlock.corner(bx, by) == kidlock.corner(bx + bw - 1, by + bh - 1) == "tr"

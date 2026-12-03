@@ -170,9 +170,16 @@ def run(presto, secrets):
                         if lock.tap(x0, y0, now):
                             services.log("unlocked")
                             chirp.enter_app()
-                        cur.dirty = True  # the padlock shows the progress
+                        cur.dirty = True  # unlocked: the padlock turns green
                     continue
                 lock.touched(now)
+                if g == "tap" and lock.hit(x0, y0):  # the padlock: Home, then locked
+                    if plus.current != nav.HOME:
+                        switch(nav.HOME)
+                    lock.lock()
+                    services.log("locked by hand")
+                    cur.dirty = True  # the padlock turns red
+                    continue
                 if g == "two":
                     if plus.current != nav.HOME:
                         chirp.go_home()

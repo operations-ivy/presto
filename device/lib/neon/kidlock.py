@@ -1,11 +1,12 @@
 """The kid lock: on the bedside table, taps do nothing until a grown-up unlocks it.
 
-Pure logic, tested on CPython. While locked the screen stays on Home (a small padlock in
-the top-right corner) and every touch is ignored except the unlock: a tap in each corner,
-clockwise from the top left, all four within UNLOCK_MS (the user, 2026-12-02). A tap
-anywhere else, or too slow, starts over. Unlocked, it locks itself again after
-`kid_lock_seconds` with no touch, or at once from Home's LOCK button (beside LED). A new
-critical alert still opens ALERTS by itself.
+Pure logic, tested on CPython. A padlock sits in the top-right corner of every screen:
+red and shut while locked, green and open while unlocked (the user, 2026-12-02). Locked,
+the screen stays on Home and every touch is ignored except the unlock: a tap in each
+corner, clockwise from the top left, all four within UNLOCK_MS. A tap anywhere else, or
+too slow, starts over. Unlocked, a tap on the padlock locks it at once, and it locks
+itself after `kid_lock_seconds` with no touch. A new critical alert still opens ALERTS
+by itself.
 """
 
 from neon.nav import ticks_diff
@@ -14,9 +15,10 @@ CORNER = 48  # px (of 240): the square in each corner that counts
 UNLOCK_MS = 3000  # all four corners within this
 ORDER = ("tl", "tr", "br", "bl")  # clockwise from the top left
 
-# The padlock, 7x8 px: shackle on top, body below.
-PADLOCK = (
+# The padlock, 7x9 px: the shackle on top, the body with its keyhole below.
+LOCKED = (  # the shackle shut, both legs in the body
     "..###..",
+    ".#...#.",
     ".#...#.",
     ".#...#.",
     "#######",
@@ -25,7 +27,19 @@ PADLOCK = (
     "#######",
     "#######",
 )
-PADLOCK_AT = (240 - 12, 5)  # top-right, clear of the clock and the up arrow
+UNLOCKED = (  # the shackle open: its right leg lifted out of the body
+    "..###..",
+    ".#...#.",
+    ".#...#.",
+    ".#.....",
+    "#######",
+    "###.###",
+    "###.###",
+    "#######",
+    "#######",
+)
+PADLOCK_AT = (240 - 12, 4)  # top-right, clear of the clock and the up arrow
+TAP_BOX = (240 - 30, 0, 30, 26)  # x, y, w, h: a fingertip's room around the padlock
 
 
 def corner(x, y, size=240):
@@ -74,7 +88,7 @@ class KidLock:
         return False
 
     def lock(self):
-        """Home's LOCK button: locked now, not after the timer. True when that changed it."""
+        """A tap on the padlock: locked now, not after the timer. True when that changed it."""
         if not self.enabled or self.locked:
             return False
         self.locked, self.progress = True, 0
@@ -93,13 +107,18 @@ class KidLock:
             self.progress = 0
         return False
 
+    def hit(self, x, y):
+        """A tap on the padlock (unlocked, it locks)."""
+        bx, by, bw, bh = TAP_BOX
+        return self.enabled and bx <= x < bx + bw and by <= y < by + bh
+
     def draw(self, d, pens):
-        """The padlock while locked: faint, amber once an unlock has begun."""
-        if not self.locked:
+        """The padlock, always while the kid lock is on: red and shut, or green and open."""
+        if not self.enabled:
             return
-        d.set_pen(pens.amber if self.progress else pens.faint)
+        d.set_pen(pens.red if self.locked else pens.phosphor)
         x0, y0 = PADLOCK_AT
-        for dy, row in enumerate(PADLOCK):
+        for dy, row in enumerate(LOCKED if self.locked else UNLOCKED):
             for dx, ch in enumerate(row):
                 if ch == "#":
                     d.pixel(x0 + dx, y0 + dy)

@@ -27,9 +27,6 @@ DEAD_TUBE = (52, 44, 66)  # unlit neon glass
 # taps on it first (claims()). Lit cyan while they're on, struck out while off.
 LED_BOX = (2, H - 14, 22, 12)  # x, y, w, h
 LED_SLOP = 4  # px around it that still count as a tap on it
-# The kid lock's LOCK button (kidlock.py), beside it: locks now instead of after the timer.
-# Shown only while the kid lock is on in settings (and unlocked: locked, taps never reach it).
-LOCK_BOX = (32, H - 14, 28, 12)
 ARROW_SCALE = 1
 _AW, _AH = 9 * ARROW_SCALE, 5 * ARROW_SCALE  # sprites.ARROW pointing up: 9x5, quiet beside the city
 ARROW_AT = {  # top-left corners; left and right sit below the forecast
@@ -253,25 +250,14 @@ class Home:
     def exit(self):
         pass
 
-    def _led_hit(self, x, y):
-        return getattr(self.ctx, "leds", None) is not None and _hit(LED_BOX, LED_SLOP, x, y)
-
-    def _lock_hit(self, x, y):
-        lock = getattr(self.ctx, "kidlock", None)
-        return lock is not None and lock.enabled and _hit(LOCK_BOX, LED_SLOP, x, y)
-
     def claims(self, x, y):
-        """A tap Home takes before the edge bands do: the LED and LOCK buttons, in the corner."""
-        return self._led_hit(x, y) or self._lock_hit(x, y)
+        """A tap Home takes before the edge bands do: the LED button, in the corner."""
+        return getattr(self.ctx, "leds", None) is not None and _hit(LED_BOX, LED_SLOP, x, y)
 
     def tap(self, x, y):
         now = time.ticks_ms()
-        if self._led_hit(x, y):  # LED first: the two buttons' slop meets between them
+        if self.claims(x, y):
             self.ctx.leds.toggle()  # the loop repaints (take_changed)
-            return
-        if self._lock_hit(x, y):
-            self.ctx.kidlock.lock()
-            self.dirty = True  # the padlock shows
             return
         if self.alert_box is not None and _hit(self.alert_box, SIGN_SLOP, x, y):
             self.ctx.goto = nav.ALERTS  # the loop switches (presto#52), lit or not
@@ -363,7 +349,6 @@ class Home:
         self._forecast(d, p)
         self._arms(d, p, now_ms)
         self._led_button(d, p)
-        self._lock_button(d, p)
 
     def _led_button(self, d, p):
         """The LED kill switch: LED in cyan while they're on; faint and struck out while off."""
@@ -381,19 +366,6 @@ class Home:
         if off:
             d.set_pen(p.red)
             d.line(x + 2, y + h - 3, x + w - 3, y + 2)
-
-    def _lock_button(self, d, p):
-        """The kid lock's LOCK button, framed like LED's, in amber; only while it's unlocked."""
-        lock = getattr(self.ctx, "kidlock", None)
-        if lock is None or not lock.enabled or lock.locked:
-            return
-        x, y, w, h = LOCK_BOX
-        d.set_pen(p.dust_dark)
-        d.rectangle(x, y, w, h)
-        d.set_pen(p.night)
-        d.rectangle(x + 1, y + 1, w - 2, h - 2)
-        d.set_pen(p.amber)
-        d.text("LOCK", x + (w - d.measure_text("LOCK", 1)) // 2 + 1, y + 2, w, 1)
 
     def _alert_sign(self, d, p, now_ms):
         """The pager's billboard. All clear: ALERT in dark tubes. Firing: lit in the worst

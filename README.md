@@ -21,13 +21,14 @@ ALERTS (the pager) is off the plus: Home's ALERT sign opens it.
 Navigation is by taps (swipes do nothing): each edge has a 64 px tap band.
 
 **Kid lock** (`kid_lock: true`, on the bedside table: the user, 2026-12-02):
-the Presto starts locked, on Home, with a small padlock top right, and every
+a small padlock sits top right on every screen: red and shut while locked,
+green and open while unlocked. The Presto starts locked, on Home, and every
 touch does nothing. To unlock, tap the four corners clockwise from the top
-left (top left, top right, bottom right, bottom left) within 3 s; the padlock
-turns amber once a try has begun, and any other tap starts over. Unlocked, it
+left (top left, top right, bottom right, bottom left) within 3 s; any other
+tap starts over. Unlocked, it
 works as below, and locks itself again (back to Home) after
-`kid_lock_seconds` (60) with no touch, or at once from Home's amber LOCK
-button, beside LED in the lower-left corner. A new critical alert still opens
+`kid_lock_seconds` (60) with no touch, or at once with a tap on the green
+padlock (from any screen). A new critical alert still opens
 ALERTS while locked, and goes back to Home after the same time.
 
 | Touch | Does |
@@ -38,7 +39,7 @@ ALERTS while locked, and goes back to Home after the same time.
 | In ALERTS, tap the bottom edge | goes Home |
 | Two-finger tap | Home, from anywhere |
 | On Home, tap LED (far lower-left corner) | switches the back LEDs off; tap again for on (struck out while off) |
-| On Home, tap LOCK (beside LED) | the kid lock, now instead of after its timer (shown only with `kid_lock: true`) |
+| Tap the green padlock (top right) | the kid lock, now instead of after its timer (only with `kid_lock: true`) |
 | Any other tap | the app's own action (Photos: right half next, left half previous; Home: glitch; ALERTS: an alert's summary, SILENCE 1H, back to the list) |
 | No touch for `idle_seconds` | nothing by default: Photos opens only by hand (the user, 2026-11-21); an `idle_screen` goes there |
 
