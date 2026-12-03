@@ -20,6 +20,15 @@ ALERTS (the pager) is off the plus: Home's ALERT sign opens it.
 
 Navigation is by taps (swipes do nothing): each edge has a 64 px tap band.
 
+**Kid lock** (`kid_lock: true`, on the bedside table: the user, 2026-12-02):
+the Presto starts locked, on Home, with a small padlock top right, and every
+touch does nothing. To unlock, tap the four corners clockwise from the top
+left (top left, top right, bottom right, bottom left) within 3 s; the padlock
+turns amber once a try has begun, and any other tap starts over. Unlocked, it
+works as below, and locks itself again (back to Home) after
+`kid_lock_seconds` (60) with no touch. A new critical alert still opens
+ALERTS while locked, and goes back to Home after the same time.
+
 | Touch | Does |
 | --- | --- |
 | On Home, tap an edge (by its small green arrow) | opens that arm's app |
@@ -105,6 +114,7 @@ art in `device/lib/neon/sprites.py`, like brick-status's `tools/pixel_art.py`).
 | --- | --- |
 | `device/main.py` | runs on boot: sets the hostname, `Presto(full_res=True)`, the app |
 | `device/lib/neon/` | the app. `app.py` loop, `home.py`, `screens.py`; pure modules (`nav`, `tz`, `conf`, `wx`, `sprites`) are tested on CPython |
+| `device/lib/neon/kidlock.py` | the kid lock: the corner unlock, the relock, the padlock |
 | `device/lib/neon/pager.py` | the pager's fetch, its sign's state and silence (presto#52) |
 | `device/lib/neon/roomhttp.py` | `/room.json` and `/metrics` on port 8767 (presto#8) |
 | `device/lib/neon/weatherfx.py` | the Weather screen's animated sky (presto#23) |

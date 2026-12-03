@@ -2,7 +2,7 @@
 
 import time
 
-from neon import card, conf, fx, leds, nav, pager, roomhttp, services, theme, uplink
+from neon import card, conf, fx, kidlock, leds, nav, pager, roomhttp, services, theme, uplink
 
 DEFAULTS = {
     "idle_seconds": 14400,  # 4 h with no touch: go to idle_screen, if one is set
@@ -36,6 +36,8 @@ DEFAULTS = {
     "leds_light": "light.lamp",  # the back LEDs follow this light (hue.py); empty: the screen's own
     "leds_floor": 1.0,  # their brightness at the light's lowest: full, they face the wall
     "room_port": 8767,  # /room.json and /metrics for Home Assistant and Prometheus (presto#8); 0: off
+    "kid_lock": False,  # taps do nothing until the four corners are tapped clockwise (kidlock.py)
+    "kid_lock_seconds": 60,  # unlocked, it locks again after this long with no touch
 }
 
 
@@ -98,6 +100,7 @@ def run(presto, secrets):
     screens_by_name[nav.HOME] = home.Home(ctx)
     screens_by_name[nav.ALERTS] = screens.Alerts(ctx)  # off the plus: Home's badge opens it
     plus = nav.Plus(ctx.arms, extras=(nav.ALERTS,))
+    lock = kidlock.KidLock(s["kid_lock"], s["kid_lock_seconds"], time.ticks_ms())
 
     touch = presto.touch
     cur = screens_by_name[nav.HOME]
@@ -107,10 +110,11 @@ def run(presto, secrets):
     last_frame = time.ticks_ms()  # the first frame is drawn anyway: cur starts dirty
     last_light = 0
     frames, fps_at = 0, time.ticks_ms()
+    switched_at = time.ticks_ms()
 
     def switch(name):
-        nonlocal cur
-        t0 = time.ticks_ms()
+        nonlocal cur, switched_at
+        t0 = switched_at = time.ticks_ms()
         plus.go(name)
         cur.exit()
         cur = screens_by_name[name]
@@ -132,6 +136,7 @@ def run(presto, secrets):
         tab = plus.home_tab()
         if tab is not None:  # in an app: Home's arrow on the edge facing Home, one tap back
             screens_by_name[nav.HOME].edge_arrow(d, tab, now_ms)
+        lock.draw(d, ctx.pens)
 
     from neon import watchdog
 
@@ -157,6 +162,14 @@ def run(presto, secrets):
                 g = nav.classify(down[3] - down[0], down[4] - down[1], time.ticks_diff(now, down[2]), down[5])
                 x0, y0 = down[0], down[1]
                 down = None
+                if lock.locked:  # the kid lock: only the four corners count
+                    if g == "tap":
+                        if lock.tap(x0, y0, now):
+                            services.log("unlocked")
+                            chirp.enter_app()
+                        cur.dirty = True  # the padlock shows the progress
+                    continue
+                lock.touched(now)
                 if g == "two":
                     if plus.current != nav.HOME:
                         chirp.go_home()
@@ -178,6 +191,15 @@ def run(presto, secrets):
                         switch(target)
                 # swipes do nothing: navigation is by taps (the user, 2026-11-03)
                 continue  # react to touches before drawing
+
+            # --- the kid lock: locks again when idle; locked, it rests on Home ---
+            if lock.step(now):
+                services.log("locked")
+                if plus.current != nav.HOME:
+                    switch(nav.HOME)
+                cur.dirty = True
+            elif lock.locked and plus.current != nav.HOME and time.ticks_diff(now, switched_at) > lock.relock_ms:
+                switch(nav.HOME)  # a critical alert opened ALERTS while locked: back after a while
 
             # --- idle: back to the resting screen ---
             idle = s["idle_screen"]
