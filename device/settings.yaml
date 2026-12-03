@@ -21,7 +21,8 @@ dst: us                # us, eu or none
 temp_offset_c: 0.0     # the sensor stick reads warm next to the board: correct it here
 chirp: false           # soft chimes on navigation (off by default)
 chirp_volume: 0.005    # 0..1; 0.005 is a soft tick, 0 is silent
-dark_lux: 3            # below this: backlight at its floor (the LEDs stay on)
+bright_hours: 06:00-19:00  # full brightness then; outside them night_backlight
+night_backlight: 0.02  # 0..1: almost black (the bedside table at night; the LEDs stay on)
 arm_up: weather
 arm_left: photos
 arm_right: brick

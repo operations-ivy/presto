@@ -86,8 +86,10 @@ chimes with a bell envelope at `chirp_volume`.
   `alerts_url` empty turns it off.
   (The old SIGNAL LOST screen is still `fun`.)
 - **Transitions**: TV static. The old screen breaks up into noise bars and
-  tear lines, and the new one tunes in as the static thins out. The backlight
-  follows the light sensor.
+  tear lines, and the new one tunes in as the static thins out.
+- **Backlight by the clock** (`dimmer.py`, the user, 2026-12-02): full
+  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.02,
+  almost black) the rest of the time, and dim until the clock has synced.
 - **Room sensor on the LAN** (presto#8): `http://presto:8767/room.json` for Home
   Assistant (`up`, `temperature_f`, `humidity`, `pressure_hpa`, `lux`; nulls and
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
@@ -95,8 +97,8 @@ chimes with a bell envelope at `chirp_volume`.
 - **Back LEDs**: they follow the Hue lamp (`leds_light`), its colour at full
   saturation and at full brightness (`leds_floor` 1.0, whatever the lamp's level), since they
   face the wall; dark when it's off. While Home Assistant can't be reached (or
-  there's no `HA_TOKEN`) they change with the screen, at full brightness. A dark
-  room only dims the backlight: the LEDs stay on, where they show best.
+  there's no `HA_TOKEN`) they change with the screen, at full brightness. The
+  night backlight leaves them on: the LED button switches them off.
 - **LED kill switch** (`leds.py`): Home's LED button, or over the LAN on the room
   sensor's port: `curl -X POST http://presto:8767/leds/off` (`/leds/on`,
   `/leds/toggle`; `GET /leds` answers `{"on": ...}`; `presto_leds_on` in `/metrics`).
@@ -114,6 +116,7 @@ art in `device/lib/neon/sprites.py`, like brick-status's `tools/pixel_art.py`).
 | --- | --- |
 | `device/main.py` | runs on boot: sets the hostname, `Presto(full_res=True)`, the app |
 | `device/lib/neon/` | the app. `app.py` loop, `home.py`, `screens.py`; pure modules (`nav`, `tz`, `conf`, `wx`, `sprites`) are tested on CPython |
+| `device/lib/neon/dimmer.py` | the backlight by the clock: bright hours, almost black outside them |
 | `device/lib/neon/kidlock.py` | the kid lock: the corner unlock, the relock, the padlock |
 | `device/lib/neon/pager.py` | the pager's fetch, its sign's state and silence (presto#52) |
 | `device/lib/neon/roomhttp.py` | `/room.json` and `/metrics` on port 8767 (presto#8) |

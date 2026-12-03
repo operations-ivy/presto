@@ -2,7 +2,7 @@
 
 import time
 
-from neon import card, conf, fx, kidlock, leds, nav, pager, roomhttp, services, theme, uplink
+from neon import card, conf, dimmer, fx, kidlock, leds, nav, pager, roomhttp, services, theme, uplink
 
 DEFAULTS = {
     "idle_seconds": 14400,  # 4 h with no touch: go to idle_screen, if one is set
@@ -19,7 +19,8 @@ DEFAULTS = {
     "temp_offset_c": 0.0,  # the sensor stick reads warm next to the board: correct it here
     "chirp": False,
     "chirp_volume": 0.005,  # 0..1 of the piezo's duty: 0.005 is a soft tick
-    "dark_lux": 3,  # below this: the backlight at its floor (the LEDs stay on: the user, 2026-11-06)
+    "bright_hours": "06:00-19:00",  # full brightness then; outside them night_backlight (dimmer.py)
+    "night_backlight": 0.02,  # 0..1: almost black (the LEDs stay on: the user, 2026-11-06)
     "photo_feed": "https://presto.brick.nozdormu.cloud",  # the upload page; empty: /sd/gallery only
     "feed_minutes": 10,  # how often to look for new photos
     "brick_feed": "https://presto.brick.nozdormu.cloud/brick.json",  # the Brick screen's uplink; empty: none
@@ -55,6 +56,8 @@ def run(presto, secrets):
     ctx.presto, ctx.display = presto, d
     ctx.secrets = secrets
     ctx.settings = s = conf.load("/settings.yaml", DEFAULTS)
+    ctx.bright_hours = dimmer.parse_hours(s["bright_hours"])
+    ctx.backlight = None  # the level last set
     ctx.fahrenheit = s["units"] == "imperial"
     ctx.pens = theme.Pens(d)
     d.set_font("bitmap8")
@@ -265,11 +268,15 @@ def run(presto, secrets):
 
 
 def _light(ctx, presto, cur, now):
-    lux = ctx.room.lux
-    if lux is None:
-        return
-    dark = lux < ctx.settings["dark_lux"]
-    presto.set_backlight(0.12 if dark else max(0.25, min(1.0, lux / 150)))
+    minute = None
+    if ctx.clock.valid:
+        lt = ctx.clock.now()
+        minute = lt[3] * 60 + lt[4]
+    level = dimmer.backlight(ctx.bright_hours, minute, ctx.settings["night_backlight"])
+    if level != ctx.backlight:
+        presto.set_backlight(level)
+        ctx.backlight = level
+        services.log("backlight %.2f" % level)
     if ctx.lamp_rgb is None and cur.name != "home":
         cur.leds(presto, now)  # the LEDs stay on in a dark room, where they show best
 
