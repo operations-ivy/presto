@@ -69,10 +69,19 @@ class Net:
         except Exception:
             return False
 
+    def rssi(self):
+        """The Wi-Fi signal in dBm, or None while not connected (for /metrics)."""
+        if not self.up:
+            return None
+        try:
+            return self.wlan.status("rssi")
+        except Exception:  # the radio can drop between the check and the read
+            return None
+
     def info(self):
         if not self.up:
             return {"host": network.hostname(), "ip": None, "rssi": None, "status": self.wlan.status()}
-        return {"host": network.hostname(), "ip": self.wlan.ifconfig()[0], "rssi": self.wlan.status("rssi")}
+        return {"host": network.hostname(), "ip": self.wlan.ifconfig()[0], "rssi": self.rssi()}
 
 
 class Clock:

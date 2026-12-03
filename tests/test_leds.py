@@ -102,3 +102,12 @@ def test_homes_led_button_sits_in_the_corner_of_the_bottom_band():
     assert (x, y + h) <= (4, home.H)  # the far lower-left corner
     assert nav.zone(x + w // 2, y + h // 2) == "down"  # in the band: Home claims it (claims())
     assert not home._hit(home.LED_BOX, home.LED_SLOP, home.W // 2, home.H - 4)  # the band's middle still opens its arm
+
+
+def test_wifi_signal_in_the_metrics(tmp_path):
+    g, _ = gate(tmp_path)
+    body = roomhttp.respond("GET", "/metrics", ROOM, 0, g, rssi=lambda: -58)[2]
+    assert "# TYPE presto_wifi_rssi_dbm gauge" in body
+    assert "presto_wifi_rssi_dbm -58\n" in body
+    assert "presto_wifi_rssi" not in roomhttp.respond("GET", "/metrics", ROOM, 0, g, rssi=lambda: None)[2]
+    assert "presto_wifi_rssi" not in roomhttp.respond("GET", "/metrics", ROOM, 0, g)[2]
