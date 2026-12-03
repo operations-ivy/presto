@@ -37,7 +37,7 @@ DEFAULTS = {
     "leds_light": "light.lamp",  # the back LEDs follow this light (hue.py); empty: the screen's own
     "leds_floor": 1.0,  # their brightness at the light's lowest: full, they face the wall
     "room_port": 8767,  # /room.json and /metrics for Home Assistant and Prometheus (presto#8); 0: off
-    "kid_lock": False,  # taps do nothing until the four corners are tapped clockwise (kidlock.py)
+    "kid_lock": False,  # taps do nothing until the padlock is held for 5 s (kidlock.py)
     "kid_lock_seconds": 60,  # unlocked, it locks again after this long with no touch
 }
 
@@ -109,7 +109,7 @@ def run(presto, secrets):
     cur = screens_by_name[nav.HOME]
     cur.enter()
     last_touch = time.ticks_ms()
-    down = None  # (x0, y0, t0, last_x, last_y, two)
+    down = None  # (x0, y0, t0, last_x, last_y, two, the padlock switched)
     last_frame = time.ticks_ms()  # the first frame is drawn anyway: cur starts dirty
     last_light = 0
     frames, fps_at = 0, time.ticks_ms()
@@ -155,31 +155,40 @@ def run(presto, secrets):
             # --- touch ---
             if touch.state:
                 if down is None:
-                    down = [touch.x, touch.y, now, touch.x, touch.y, False]
+                    down = [touch.x, touch.y, now, touch.x, touch.y, False, False]
                 else:
                     down[3], down[4] = touch.x, touch.y
                 if touch.state2:
                     down[5] = True
                 last_touch = ctx.last_touch = now
-            elif down is not None:
-                g = nav.classify(down[3] - down[0], down[4] - down[1], time.ticks_diff(now, down[2]), down[5])
-                x0, y0 = down[0], down[1]
-                down = None
-                if lock.locked:  # the kid lock: only the four corners count
-                    if g == "tap":
-                        if lock.tap(x0, y0, now):
+                if not lock.locked:
+                    lock.touched(now)  # a long hold doesn't run out the relock timer
+                if lock.enabled and not down[6]:  # the kid lock: hold the padlock to switch it
+                    width = lock.bar()
+                    if lock.hold(down[0], down[1], down[3], down[4], time.ticks_diff(now, down[2])):
+                        down[6] = True  # once per press
+                        lock.release()
+                        if lock.unlock(now):
                             services.log("unlocked")
                             chirp.enter_app()
-                        cur.dirty = True  # unlocked: the padlock turns green
-                    continue
-                lock.touched(now)
-                if g == "tap" and lock.hit(x0, y0):  # the padlock: Home, then locked
-                    if plus.current != nav.HOME:
-                        switch(nav.HOME)
-                    lock.lock()
-                    services.log("locked by hand")
-                    cur.dirty = True  # the padlock turns red
-                    continue
+                        else:  # from any screen: Home, then locked
+                            if plus.current != nav.HOME:
+                                switch(nav.HOME)
+                            lock.lock()
+                            services.log("locked by hand")
+                            chirp.go_home()
+                        cur.dirty = True  # the padlock changes color
+                    elif lock.bar() != width:
+                        cur.dirty = True  # the bar grows
+            elif down is not None:
+                g = nav.classify(down[3] - down[0], down[4] - down[1], time.ticks_diff(now, down[2]), down[5])
+                x0, y0, switched = down[0], down[1], down[6]
+                down = None
+                if lock.bar():
+                    cur.dirty = True  # let go early: the bar empties
+                lock.release()
+                if switched or lock.locked or lock.hit(x0, y0):
+                    continue  # locked, touches do nothing; the padlock is only for holding
                 if g == "two":
                     if plus.current != nav.HOME:
                         chirp.go_home()
