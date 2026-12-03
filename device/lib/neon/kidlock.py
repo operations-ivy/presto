@@ -58,6 +58,9 @@ def corner(x, y, size=240):
 
 
 class KidLock:
+    """locked: taps go to tap() only. progress: corners hit so far, since started.
+    last_touch: the relock timer. Off (enabled False), it never locks."""
+
     def __init__(self, enabled, relock_seconds=60, now_ms=0):
         self.enabled = bool(enabled)
         self.relock_ms = max(5, int(relock_seconds)) * 1000
@@ -70,8 +73,7 @@ class KidLock:
         """A tap while locked: True when it finishes the unlock."""
         if not self.locked:
             return False
-        if self.progress and ticks_diff(now_ms, self.started) > UNLOCK_MS:
-            self.progress = 0  # too slow: start over
+        self._lapse(now_ms)
         c = corner(x, y)
         if c == ORDER[self.progress]:
             if self.progress == 0:
@@ -103,9 +105,13 @@ class KidLock:
         if self.enabled and not self.locked and ticks_diff(now_ms, self.last_touch) > self.relock_ms:
             self.locked, self.progress = True, 0
             return True
+        self._lapse(now_ms)
+        return False
+
+    def _lapse(self, now_ms):
+        """Too slow: the unlock starts over."""
         if self.progress and ticks_diff(now_ms, self.started) > UNLOCK_MS:
             self.progress = 0
-        return False
 
     def hit(self, x, y):
         """A tap on the padlock (unlocked, it locks)."""

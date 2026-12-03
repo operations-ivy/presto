@@ -30,7 +30,9 @@ def test_unknown_time_is_dim():
     assert dimmer.backlight(WINDOW, None, 0.02) == 0.02
 
 
-def test_window_across_midnight():
-    w = dimmer.parse_hours("20:00-02:00")
-    assert dimmer.bright(w, 23 * 60) and dimmer.bright(w, 60)
-    assert not dimmer.bright(w, 12 * 60)
+@pytest.mark.parametrize(
+    ("hh", "mm", "bright"),
+    [(19, 59, False), (20, 0, True), (23, 0, True), (1, 0, True), (1, 59, True), (2, 0, False), (12, 0, False)],
+)
+def test_window_across_midnight(hh, mm, bright):
+    assert dimmer.bright(dimmer.parse_hours("20:00-02:00"), hh * 60 + mm) is bright
