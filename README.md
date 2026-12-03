@@ -95,7 +95,7 @@ chimes with a bell envelope at `chirp_volume`.
 - **Room sensor on the LAN** (presto#8): `http://presto:8767/room.json` for Home
   Assistant (`up`, `temperature_f`, `humidity`, `pressure_hpa`, `lux`; nulls and
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
-  (`presto_room_*`). Served between frames without blocking; `room_port: 0` turns it off.
+  (`presto_room_*`, and `presto_wifi_rssi_dbm`: the Wi-Fi signal while connected). Served between frames without blocking; `room_port: 0` turns it off.
 - **Back LEDs**: they follow the Hue lamp (`leds_light`), its colour at full
   saturation and at full brightness (`leds_floor` 1.0, whatever the lamp's level), since they
   face the wall; dark when it's off. While Home Assistant can't be reached (or

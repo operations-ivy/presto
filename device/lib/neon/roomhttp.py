@@ -1,7 +1,7 @@
 """The Presto's room sensor on the LAN (presto#8), like brick1982's panel:
 
     GET /room.json   {"up", "temperature_f", "humidity", "pressure_hpa", "lux"}  (Home Assistant)
-    GET /metrics     presto_room_* in Prometheus' text format                   (Prometheus)
+    GET /metrics     presto_room_*, presto_wifi_rssi_dbm in Prometheus' format   (Prometheus)
     GET /leds        {"on": true|false}: the back LEDs' kill switch (leds.py)
     POST /leds/off, /leds/on, /leds/toggle   switch them, answering the same
 
@@ -110,8 +110,9 @@ def leds_document(leds):
     return json.dumps({"on": not leds.off})
 
 
-def respond(method, path, room, now_ms, leds=None):
-    """(status line, content type, body) for one request."""
+def respond(method, path, room, now_ms, leds=None, rssi=None):
+    """(status line, content type, body) for one request. rssi: a function giving the
+    Wi-Fi signal in dBm, or None while it's unknown."""
     if leds is not None and method == "POST" and path in LED_PATHS:
         if path == "/leds/toggle":
             leds.toggle()
@@ -129,6 +130,10 @@ def respond(method, path, room, now_ms, leds=None):
         if leds is not None:
             body += "# HELP presto_leds_on 1 while the back LEDs are on (not switched off).\n"
             body += "# TYPE presto_leds_on gauge\npresto_leds_on %d\n" % (0 if leds.off else 1)
+        dbm = rssi() if rssi is not None else None
+        if dbm is not None:
+            body += "# HELP presto_wifi_rssi_dbm The Wi-Fi signal at the Presto.\n"
+            body += "# TYPE presto_wifi_rssi_dbm gauge\npresto_wifi_rssi_dbm %d\n" % dbm
         return "200 OK", "text/plain; version=0.0.4", body
     return "404 Not Found", "text/plain", "/room.json, /metrics or /leds\n"
 
@@ -148,11 +153,11 @@ def _errno(e):
 
 
 class Server:
-    def __init__(self, room, port=PORT, sockets=None, leds=None):
+    def __init__(self, room, port=PORT, sockets=None, leds=None, rssi=None):
         if sockets is None:
             import socket as sockets
         self.sockets = sockets  # the module, or the tests' fakes
-        self.room, self.port, self.leds = room, port, leds
+        self.room, self.port, self.leds, self.rssi = room, port, leds, rssi
         self.listener = None
         self.clients = []  # [socket, bytes so far, ticks_ms accepted]
         self.served = 0
@@ -216,7 +221,7 @@ class Server:
         if b"\r\n\r\n" not in cl[1] and len(cl[1]) < MAX_REQUEST:
             return
         method, path = request_path(cl[1]) or ("", "")
-        status, ctype, body = respond(method, path, self.room, now_ms, self.leds)
+        status, ctype, body = respond(method, path, self.room, now_ms, self.leds, self.rssi)
         try:
             c.setblocking(True)
             c.settimeout(1)  # a few hundred bytes into an empty send buffer: immediate
