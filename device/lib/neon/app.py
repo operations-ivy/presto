@@ -20,7 +20,7 @@ DEFAULTS = {
     "chirp": False,
     "chirp_volume": 0.005,  # 0..1 of the piezo's duty: 0.005 is a soft tick
     "bright_hours": "06:00-19:00",  # full brightness then; outside them night_backlight (dimmer.py)
-    "night_backlight": 0.02,  # 0..1: almost black (the LEDs stay on: the user, 2026-11-06)
+    "night_backlight": 0.5,  # 0..1: half brightness (0.02 flickered) (the LEDs stay on: the user, 2026-11-06)
     "photo_feed": "https://presto.brick.nozdormu.cloud",  # the upload page; empty: /sd/gallery only
     "feed_minutes": 10,  # how often to look for new photos
     "brick_feed": "https://presto.brick.nozdormu.cloud/brick.json",  # the Brick screen's uplink; empty: none

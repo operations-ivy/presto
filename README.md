@@ -91,8 +91,8 @@ chimes with a bell envelope at `chirp_volume`.
 - **Transitions**: TV static. The old screen breaks up into noise bars and
   tear lines, and the new one tunes in as the static thins out.
 - **Backlight by the clock** (`dimmer.py`, the user, 2026-12-02): full
-  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.02,
-  almost black) the rest of the time, and dim until the clock has synced.
+  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.5,
+  half: 0.02 flickered) the rest of the time, and dim until the clock has synced.
 - **Room sensor on the LAN** (presto#8): `http://presto:8767/room.json` for Home
   Assistant (`up`, `temperature_f`, `humidity`, `pressure_hpa`, `lux`; nulls and
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
