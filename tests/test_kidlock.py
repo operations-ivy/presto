@@ -1,67 +1,66 @@
-"""The kid lock (kidlock.py): the corner unlock, the relock, the padlock."""
+"""The kid lock (kidlock.py): the padlock hold, the relock, the padlock."""
 
 from neon import kidlock
 
-TL, TR, BR, BL = (5, 5), (235, 5), (235, 235), (5, 235)
+PAD = (kidlock.PADLOCK_AT[0] + 3, kidlock.PADLOCK_AT[1] + 4)  # on the padlock
 MIDDLE = (120, 120)
 
 
-def unlock(lock, taps, start=1000, gap=200):
-    """Tap each point in turn, gap ms apart; the last tap's answer."""
-    done = False
-    for i, (x, y) in enumerate(taps):
-        done = lock.tap(x, y, start + i * gap)
-    return done
+def held(lock, ms, start=PAD, now=PAD):
+    return lock.hold(*start, *now, ms)
 
 
-def test_corners():
-    assert [kidlock.corner(*p) for p in (TL, TR, BR, BL, MIDDLE)] == ["tl", "tr", "br", "bl", None]
-    assert kidlock.corner(120, 5) is None  # the top edge's middle: the up arrow, not a corner
-    assert kidlock.corner(47, 47) == "tl" and kidlock.corner(48, 47) is None
+def test_starts_locked():
+    assert kidlock.KidLock(True).locked
+    assert not kidlock.KidLock(False).locked
 
 
-def test_starts_locked_and_ignores_slaps():
+def test_five_second_hold_on_the_padlock():
     lock = kidlock.KidLock(True)
-    assert lock.locked
-    for i, p in enumerate([MIDDLE, TL, MIDDLE, BR, BL, TR] * 5):
-        assert not lock.tap(*p, 1000 + i * 50)
-    assert lock.locked
+    assert not held(lock, 0)
+    assert not held(lock, 2500)
+    assert lock.held == 0.5
+    assert not held(lock, kidlock.HOLD_MS - 1)
+    assert held(lock, kidlock.HOLD_MS)
+    assert lock.held == 1.0
 
 
-def test_clockwise_corners_unlock():
+def test_hold_elsewhere_does_nothing():
     lock = kidlock.KidLock(True)
-    assert unlock(lock, [TL, TR, BR, BL])
-    assert not lock.locked
+    assert not held(lock, 10_000, start=MIDDLE, now=MIDDLE)
+    assert lock.held == 0.0
+    assert not held(lock, 10_000, start=(5, 5), now=(5, 5))  # the old corner unlock: gone
 
 
-def test_wrong_order_or_counterclockwise_stays_locked():
+def test_sliding_off_the_padlock_cancels():
     lock = kidlock.KidLock(True)
-    assert not unlock(lock, [TL, BL, BR, TR])
-    assert not unlock(lock, [TR, BR, BL, TL])
-    assert lock.locked
+    held(lock, 3000)
+    assert not held(lock, 6000, now=MIDDLE)
+    assert lock.held == 0.0
+    assert not held(lock, 6000, start=MIDDLE)  # a slide onto it doesn't count either
 
 
-def test_a_stray_tap_starts_over():
+def test_release_empties_the_bar():
     lock = kidlock.KidLock(True)
-    assert not unlock(lock, [TL, TR, MIDDLE, BR, BL])
-    assert lock.locked
-    assert unlock(lock, [TL, TR, BR, BL], start=5000)
+    held(lock, 4000)
+    assert lock.bar() > 0
+    lock.release()
+    assert lock.held == 0.0 and lock.bar() == 0
 
 
-def test_top_left_mid_sequence_begins_a_fresh_try():
+def test_unlock_and_lock():
     lock = kidlock.KidLock(True)
-    assert unlock(lock, [TL, TR, TL, TR, BR, BL])
-
-
-def test_too_slow_stays_locked():
-    lock = kidlock.KidLock(True)
-    assert not unlock(lock, [TL, TR, BR, BL], gap=1100)  # 3.3 s in all
-    assert lock.locked
+    assert lock.unlock(1000) and not lock.locked
+    assert lock.last_touch == 1000
+    assert not lock.unlock(2000)  # already unlocked
+    assert lock.lock() and lock.locked
+    assert not lock.lock()  # already locked
+    assert not kidlock.KidLock(False).lock()  # off: never locks
 
 
 def test_relocks_after_no_touch():
     lock = kidlock.KidLock(True, relock_seconds=60)
-    unlock(lock, [TL, TR, BR, BL])  # last tap at 1600
+    lock.unlock(1600)
     assert not lock.step(1600 + 59_000)
     lock.touched(1600 + 59_000)
     assert not lock.step(1600 + 100_000)
@@ -70,19 +69,20 @@ def test_relocks_after_no_touch():
     assert not lock.step(1600 + 130_000)  # once
 
 
-def test_off_never_locks():
+def test_off_never_locks_and_has_no_padlock():
     lock = kidlock.KidLock(False, relock_seconds=5)
-    assert not lock.locked
     assert not lock.step(10**6)
-    assert not lock.tap(*MIDDLE, 0)
+    assert not lock.hit(*PAD)
+    assert not held(lock, 10_000)
 
 
-def test_progress_lapses():
+def test_tap_box():
     lock = kidlock.KidLock(True)
-    lock.tap(*TL, 1000)
-    assert lock.progress == 1
-    lock.step(4500)
-    assert lock.progress == 0
+    assert lock.hit(*PAD)
+    assert not lock.hit(120, 5)  # the up arrow's band stays the up arrow's
+    assert not lock.hit(*MIDDLE)
+    bx, by, bw, bh = kidlock.TAP_BOX
+    assert bx + bw <= 240 and by + bh <= 240
 
 
 class FakeDisplay:
@@ -111,12 +111,21 @@ def test_padlock_red_and_shut_then_green_and_open():
     shut = _drawn(lock)
     assert {p for p, _, _ in shut} == {"red"}
     assert all(0 <= x < 240 and 0 <= y < 240 for _, x, y in shut)
-    lock.tap(*TL, 0)
-    assert {p for p, _, _ in _drawn(lock)} == {"red"}  # mid-unlock: still locked
-    unlock(lock, [TL, TR, BR, BL])
+    lock.unlock(0)
     opened = _drawn(lock)
     assert {p for p, _, _ in opened} == {"phosphor"}
     assert {(x, y) for _, x, y in opened} != {(x, y) for _, x, y in shut}  # it looks open
+
+
+def test_bar_grows_under_the_padlock():
+    lock = kidlock.KidLock(True)
+    bare = len(_drawn(lock))
+    held(lock, 2500)
+    half = _drawn(lock)
+    assert len(half) == bare + 2 * (kidlock.BAR[2] // 2)
+    assert all(0 <= x < 240 and 0 <= y < 240 for _, x, y in half)
+    held(lock, 5000)
+    assert len(_drawn(lock)) == bare + 2 * kidlock.BAR[2]
 
 
 def test_shackle_shut_and_open():
@@ -124,25 +133,3 @@ def test_shackle_shut_and_open():
     assert kidlock.LOCKED[3][right_leg] == "#"  # shut: the right leg reaches the body
     assert kidlock.UNLOCKED[3][right_leg] == "."  # open: lifted out
     assert len(kidlock.LOCKED) == len(kidlock.UNLOCKED)
-
-
-def test_no_padlock_when_off():
-    assert _drawn(kidlock.KidLock(False)) == []
-
-
-def test_lock_by_tapping_the_padlock():
-    lock = kidlock.KidLock(True)
-    unlock(lock, [TL, TR, BR, BL])
-    x, y = kidlock.PADLOCK_AT
-    assert lock.hit(x + 3, y + 4)
-    assert not lock.hit(120, 5)  # the up arrow's band stays the up arrow's
-    assert not lock.hit(*MIDDLE)
-    assert lock.lock() and lock.locked
-    assert not lock.lock()  # already locked
-    assert not kidlock.KidLock(False).lock()  # off: never locks
-    assert not kidlock.KidLock(False).hit(x + 3, y + 4)
-
-
-def test_padlock_tap_box_inside_the_unlock_corner():
-    bx, by, bw, bh = kidlock.TAP_BOX
-    assert kidlock.corner(bx, by) == kidlock.corner(bx + bw - 1, by + bh - 1) == "tr"

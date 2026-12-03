@@ -32,5 +32,5 @@ lights: light.lamp=office, light.lamp2=bedroom, light.living_room_lamp3=living r
 leds_light: light.lamp # the back LEDs follow this light, off with it; empty: the screen's own
 leds_floor: 1.0        # their brightness at the light's lowest: full, they face the wall
 room_port: 8767        # /room.json (Home Assistant) and /metrics (Prometheus) on the LAN; 0: off
-kid_lock: true         # bedside: taps do nothing until the four corners are tapped clockwise from the top left, within 3 s
+kid_lock: true         # bedside: taps do nothing; hold the padlock (top right) 5 s to unlock or lock
 kid_lock_seconds: 60   # unlocked, it locks again after this long with no touch
