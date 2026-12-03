@@ -20,6 +20,17 @@ ALERTS (the pager) is off the plus: Home's ALERT sign opens it.
 
 Navigation is by taps (swipes do nothing): each edge has a 64 px tap band.
 
+**Kid lock** (`kid_lock: true`, on the bedside table: the user, 2026-12-02):
+a small padlock sits top right on every screen: red and shut while locked,
+green and open while unlocked. The Presto starts locked, on Home, and every
+touch does nothing. To unlock, tap the four corners clockwise from the top
+left (top left, top right, bottom right, bottom left) within 3 s; any other
+tap starts over. Unlocked, it
+works as below, and locks itself again (back to Home) after
+`kid_lock_seconds` (60) with no touch, or at once with a tap on the green
+padlock (from any screen). A new critical alert still opens
+ALERTS while locked, and goes back to Home after the same time.
+
 | Touch | Does |
 | --- | --- |
 | On Home, tap an edge (by its small green arrow) | opens that arm's app |
@@ -28,6 +39,7 @@ Navigation is by taps (swipes do nothing): each edge has a 64 px tap band.
 | In ALERTS, tap the bottom edge | goes Home |
 | Two-finger tap | Home, from anywhere |
 | On Home, tap LED (far lower-left corner) | switches the back LEDs off; tap again for on (struck out while off) |
+| Tap the green padlock (top right) | the kid lock, now instead of after its timer (only with `kid_lock: true`) |
 | Any other tap | the app's own action (Photos: right half next, left half previous; Home: glitch; ALERTS: an alert's summary, SILENCE 1H, back to the list) |
 | No touch for `idle_seconds` | nothing by default: Photos opens only by hand (the user, 2026-11-21); an `idle_screen` goes there |
 
@@ -77,8 +89,10 @@ chimes with a bell envelope at `chirp_volume`.
   `alerts_url` empty turns it off.
   (The old SIGNAL LOST screen is still `fun`.)
 - **Transitions**: TV static. The old screen breaks up into noise bars and
-  tear lines, and the new one tunes in as the static thins out. The backlight
-  follows the light sensor.
+  tear lines, and the new one tunes in as the static thins out.
+- **Backlight by the clock** (`dimmer.py`, the user, 2026-12-02): full
+  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.5,
+  half: 0.02 flickered) the rest of the time, and dim until the clock has synced.
 - **Room sensor on the LAN** (presto#8): `http://presto:8767/room.json` for Home
   Assistant (`up`, `temperature_f`, `humidity`, `pressure_hpa`, `lux`; nulls and
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
@@ -86,8 +100,8 @@ chimes with a bell envelope at `chirp_volume`.
 - **Back LEDs**: they follow the Hue lamp (`leds_light`), its colour at full
   saturation and at full brightness (`leds_floor` 1.0, whatever the lamp's level), since they
   face the wall; dark when it's off. While Home Assistant can't be reached (or
-  there's no `HA_TOKEN`) they change with the screen, at full brightness. A dark
-  room only dims the backlight: the LEDs stay on, where they show best.
+  there's no `HA_TOKEN`) they change with the screen, at full brightness. The
+  night backlight leaves them on: the LED button switches them off.
 - **LED kill switch** (`leds.py`): Home's LED button, or over the LAN on the room
   sensor's port: `curl -X POST http://presto:8767/leds/off` (`/leds/on`,
   `/leds/toggle`; `GET /leds` answers `{"on": ...}`; `presto_leds_on` in `/metrics`).
@@ -105,6 +119,8 @@ art in `device/lib/neon/sprites.py`, like brick-status's `tools/pixel_art.py`).
 | --- | --- |
 | `device/main.py` | runs on boot: sets the hostname, `Presto(full_res=True)`, the app |
 | `device/lib/neon/` | the app. `app.py` loop, `home.py`, `screens.py`; pure modules (`nav`, `tz`, `conf`, `wx`, `sprites`) are tested on CPython |
+| `device/lib/neon/dimmer.py` | the backlight by the clock: bright hours, almost black outside them |
+| `device/lib/neon/kidlock.py` | the kid lock: the corner unlock, the relock, the padlock |
 | `device/lib/neon/pager.py` | the pager's fetch, its sign's state and silence (presto#52) |
 | `device/lib/neon/roomhttp.py` | `/room.json` and `/metrics` on port 8767 (presto#8) |
 | `device/lib/neon/weatherfx.py` | the Weather screen's animated sky (presto#23) |

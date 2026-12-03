@@ -21,7 +21,8 @@ dst: us                # us, eu or none
 temp_offset_c: 0.0     # the sensor stick reads warm next to the board: correct it here
 chirp: false           # soft chimes on navigation (off by default)
 chirp_volume: 0.005    # 0..1; 0.005 is a soft tick, 0 is silent
-dark_lux: 3            # below this: backlight at its floor (the LEDs stay on)
+bright_hours: 06:00-19:00  # full brightness then; outside them night_backlight
+night_backlight: 0.5   # 0..1: half brightness in the evening and night (0.02 flickered; the LEDs stay on)
 arm_up: weather
 arm_left: photos
 arm_right: brick
@@ -31,3 +32,5 @@ lights: light.lamp=office, light.lamp2=bedroom, light.living_room_lamp3=living r
 leds_light: light.lamp # the back LEDs follow this light, off with it; empty: the screen's own
 leds_floor: 1.0        # their brightness at the light's lowest: full, they face the wall
 room_port: 8767        # /room.json (Home Assistant) and /metrics (Prometheus) on the LAN; 0: off
+kid_lock: true         # bedside: taps do nothing until the four corners are tapped clockwise from the top left, within 3 s
+kid_lock_seconds: 60   # unlocked, it locks again after this long with no touch
