@@ -4,7 +4,8 @@ Pure logic, tested on CPython. While locked the screen stays on Home (a small pa
 the top-right corner) and every touch is ignored except the unlock: a tap in each corner,
 clockwise from the top left, all four within UNLOCK_MS (the user, 2026-12-02). A tap
 anywhere else, or too slow, starts over. Unlocked, it locks itself again after
-`kid_lock_seconds` with no touch. A new critical alert still opens ALERTS by itself.
+`kid_lock_seconds` with no touch, or at once from Home's LOCK button (beside LED). A new
+critical alert still opens ALERTS by itself.
 """
 
 from neon.nav import ticks_diff
@@ -71,6 +72,13 @@ class KidLock:
             self.last_touch = now_ms
             return True
         return False
+
+    def lock(self):
+        """Home's LOCK button: locked now, not after the timer. True when that changed it."""
+        if not self.enabled or self.locked:
+            return False
+        self.locked, self.progress = True, 0
+        return True
 
     def touched(self, now_ms):
         """Any touch while unlocked: the relock timer starts again."""

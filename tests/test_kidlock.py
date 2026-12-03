@@ -114,3 +114,51 @@ def test_padlock():
     d.pixels.clear()
     lock.draw(d, Pens)
     assert d.pixels == []
+
+
+def test_lock_button_locks_at_once():
+    lock = kidlock.KidLock(True)
+    unlock(lock, [TL, TR, BR, BL])
+    assert lock.lock() and lock.locked
+    assert not lock.lock()  # already locked
+    assert not kidlock.KidLock(False).lock()  # off: never locks
+
+
+def _home(lock):
+    from neon import home
+
+    h = home.Home.__new__(home.Home)  # no display: only the buttons' hit tests
+
+    class Ctx:
+        leds = object()
+
+    Ctx.kidlock = lock
+    h.ctx, h.dirty = Ctx, False
+    return h
+
+
+def test_homes_lock_button_beside_led(monkeypatch):
+    from neon import home, nav
+
+    monkeypatch.setattr(home.time, "ticks_ms", lambda: 0, raising=False)  # MicroPython's
+
+    x, y, w, h = home.LOCK_BOX
+    lx, _, lw, _ = home.LED_BOX
+    assert x >= lx + lw + home.LED_SLOP  # clear of LED's own box and slop
+    assert nav.zone(x + w // 2, y + h // 2) == "down"  # in the band: Home claims it
+    assert not home._hit(home.LOCK_BOX, home.LED_SLOP, home.W // 2, home.H - 4)  # the down arm still opens
+
+    lock = kidlock.KidLock(True)
+    unlock(lock, [TL, TR, BR, BL])
+    page = _home(lock)
+    cx, cy = x + w // 2, y + h // 2
+    assert page.claims(cx, cy)
+    page.tap(cx, cy)
+    assert lock.locked and page.dirty
+
+
+def test_no_lock_button_when_the_kid_lock_is_off():
+    from neon import home
+
+    x, y, w, h = home.LOCK_BOX
+    assert not _home(kidlock.KidLock(False)).claims(x + w // 2, y + h // 2)

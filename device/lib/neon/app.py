@@ -103,7 +103,7 @@ def run(presto, secrets):
     screens_by_name[nav.HOME] = home.Home(ctx)
     screens_by_name[nav.ALERTS] = screens.Alerts(ctx)  # off the plus: Home's badge opens it
     plus = nav.Plus(ctx.arms, extras=(nav.ALERTS,))
-    lock = kidlock.KidLock(s["kid_lock"], s["kid_lock_seconds"], time.ticks_ms())
+    lock = ctx.kidlock = kidlock.KidLock(s["kid_lock"], s["kid_lock_seconds"], time.ticks_ms())
 
     touch = presto.touch
     cur = screens_by_name[nav.HOME]
