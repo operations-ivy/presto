@@ -125,7 +125,13 @@ def _on_screen(d):
 def _under_the_thumb(d):
     """Anything drawn in the padlock's corner (the tap box), but the padlock itself."""
     bx, by, bw, bh = kidlock.TAP_BOX
-    return [r for r in d.drawn if r[3] > 1 and r[1] < bx + bw and r[1] + r[3] > bx and r[2] < by + bh and r[2] + r[4] > by]
+    under = []
+    for pen, x, y, w, h in d.drawn:
+        padlock_pixel = w == h == 1
+        overlaps = x < bx + bw and bx < x + w and y < by + bh and by < y + h
+        if overlaps and not padlock_pixel:
+            under.append((pen, x, y, w, h))
+    return under
 
 
 def test_padlock_red_and_shut_then_green_and_open():

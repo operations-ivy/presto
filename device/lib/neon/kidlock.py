@@ -3,9 +3,10 @@
 Pure logic, tested on CPython. A padlock sits in the top-right corner of every screen:
 red and shut while locked, green and open while unlocked (the user, 2026-12-02). Hold a
 finger on it for HOLD_MS to lock or unlock (the user, 2026-12-03: the corner unlock was
-too fiddly). The thumb on the padlock hides the corner, so while it holds, a card in the
-middle shows a big padlock and a bar filling toward the switch; when it switches, the card
-says LOCKED or UNLOCKED for FLASH_MS (the user, 2026-12-04). Locked, the screen stays on Home and
+too fiddly). The thumb on the padlock hides the corner, so while it holds, a card
+in the middle shows a big padlock and a bar filling toward the switch; when it
+switches, the card says LOCKED or UNLOCKED for FLASH_MS (the user, 2026-12-04).
+Locked, the screen stays on Home and
 every other touch is ignored. Unlocked, it locks itself after `kid_lock_seconds` with no
 touch. A new critical alert still opens ALERTS by itself.
 """
@@ -41,7 +42,10 @@ UNLOCKED = (  # the shackle open: its right leg lifted out of the body
 PADLOCK_AT = (240 - 12, 4)  # top-right, clear of the clock and the up arrow
 TAP_BOX = (240 - 40, 0, 40, 36)  # x, y, w, h: a fingertip's room around the padlock
 CARD = (20, 56, 200, 140)  # x, y, w, h: the middle card, clear of the thumb in the corner
+FRAME = ((20, 56, 200, 2), (20, 194, 200, 2), (20, 56, 2, 140), (218, 56, 2, 140))  # CARD's edges
 BIG = 5  # the card's padlock: each of its pixels this many px square
+BIG_AT = (CARD[0] + (CARD[2] - len(LOCKED[0]) * BIG) // 2, CARD[1] + 14)  # centred, near the top
+WORDS_Y = BIG_AT[1] + len(LOCKED) * BIG + 10  # the card's words, under its padlock
 BAR = (40, 172, 160, 8)  # x, y, w, h: the hold bar, along the card's foot
 BAR_STEPS = 20  # the bar grows in 20 steps (a redraw each), not a pixel at a time
 FLASH_MS = 1500  # LOCKED / UNLOCKED stays up this long after the switch
@@ -120,7 +124,8 @@ class KidLock:
         after a switch by hand, the card saying which way it went."""
         if not self.enabled:
             return
-        _padlock(d, pens.red if self.locked else pens.phosphor, PADLOCK_AT, self.locked, 1)
+        d.set_pen(pens.red if self.locked else pens.phosphor)
+        _padlock(d, PADLOCK_AT, self.locked, 1)
         if self.held:
             self._card(d, pens, "HOLD TO " + ("UNLOCK" if self.locked else "LOCK"), 2)
             bx, by, bw, bh = BAR
@@ -132,26 +137,23 @@ class KidLock:
             self._card(d, pens, "LOCKED" if self.locked else "UNLOCKED", 3)
 
     def _card(self, d, pens, words, scale):
-        x, y, w, h = CARD
-        colour = pens.red if self.locked else pens.phosphor
+        x, _, w, _ = CARD
         d.set_pen(pens.night)
-        d.rectangle(x, y, w, h)
-        d.set_pen(colour)  # a 2 px frame
-        for fx0, fy, fw, fh in ((x, y, w, 2), (x, y + h - 2, w, 2), (x, y, 2, h), (x + w - 2, y, 2, h)):
-            d.rectangle(fx0, fy, fw, fh)
-        size = len(LOCKED[0]) * BIG
-        _padlock(d, colour, (x + (w - size) // 2, y + 14), self.locked, BIG)
-        d.set_pen(colour)
-        d.text(words, x + (w - text_w(d, words, scale)) // 2, y + 14 + len(LOCKED) * BIG + 10, 240, scale)
+        d.rectangle(*CARD)
+        d.set_pen(pens.red if self.locked else pens.phosphor)  # the frame, padlock and words
+        for edge in FRAME:
+            d.rectangle(*edge)
+        _padlock(d, BIG_AT, self.locked, BIG)
+        d.text(words, x + (w - text_w(d, words, scale)) // 2, WORDS_Y, 240, scale)
 
     def bar(self):
         """How far the hold bar has grown, in BAR_STEPS: redraw only when it changes."""
         return int(self.held * BAR_STEPS)
 
 
-def _padlock(d, pen, at, locked, px):
-    """The padlock at `at`, each of its pixels px square (1: the corner one)."""
-    d.set_pen(pen)
+def _padlock(d, at, locked, px):
+    """The padlock at `at` in the pen that's set, each of its pixels px square (1: the
+    corner one, drawn with pixel(), the cheaper call)."""
     x0, y0 = at
     for dy, row in enumerate(LOCKED if locked else UNLOCKED):
         for dx, ch in enumerate(row):
