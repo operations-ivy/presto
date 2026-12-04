@@ -11,12 +11,15 @@
 
 Outputs: the RGB565 frame (raw, big-endian), a high-quality JPEG, a PNG of
 exactly what the RGB565 frame looks like (the upload page's preview), and a
-~1600 px master for re-cropping after the original is gone.
+~1600 px master for re-cropping after the original is gone. And for
+brick1982's PHOTOS (brick-panel, 2026-12-04): the whole photo, uncropped, in
+its own shape, at most PANEL_W x PANEL_H (panel()), and the day it was taken.
 """
 
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -27,6 +30,7 @@ pillow_heif.register_heif_opener()
 
 SIZE = 240  # the frame's side; a photo rendered at another size is redone (worker)
 MASTER = 1600
+PANEL_W, PANEL_H = 440, 600  # brick1982's PHOTOS: the frame's inside on its 480x800 screen
 MAX_PIXELS = 100_000_000  # refuse absurd images (decompression bombs)
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
@@ -55,6 +59,7 @@ class Source:
     height: int
     colour: str  # "Display P3 (ICC)", "sRGB", "P3 (NCLX)", ...
     bit_depth: int
+    taken: str | None = None  # "YYYY-MM-DD" from the camera's EXIF, if it says
 
 
 # --- colour ---------------------------------------------------------------
@@ -105,6 +110,7 @@ def decode(data: bytes) -> tuple[np.ndarray, Source]:
         raise Rejected(f"not an image we can read: {e}") from e
     fmt = im.format or "?"
     depth = int(im.info.get("bit_depth", 8))
+    taken = taken_on(im)
     im = ImageOps.exif_transpose(im)  # HEIC: already rotated, tag reset to 1 (pillow-heif)
     w, h = im.size
     if w * h > MAX_PIXELS:
@@ -135,7 +141,24 @@ def decode(data: bytes) -> tuple[np.ndarray, Source]:
             colour = "Display P3 (NCLX)"
         else:
             colour = "sRGB (assumed)"
-    return lin, Source(fmt, w, h, colour, depth)
+    return lin, Source(fmt, w, h, colour, depth, taken)
+
+
+EXIF_IFD, DATE_TIME_ORIGINAL, DATE_TIME = 0x8769, 0x9003, 0x0132
+TAKEN = re.compile(r"^(\d{4}):(\d{2}):(\d{2})")
+
+
+def taken_on(im: Image.Image) -> str | None:
+    """The day the camera says it took the photo ("YYYY-MM-DD"), or None."""
+    try:
+        exif = im.getexif()
+        raw = exif.get_ifd(EXIF_IFD).get(DATE_TIME_ORIGINAL) or exif.get(DATE_TIME)
+    except Exception:  # a broken EXIF block isn't worth refusing the photo for
+        return None
+    m = TAKEN.match(str(raw or ""))
+    if not m or m.group(1) == "0000":
+        return None
+    return "-".join(m.groups())
 
 
 # --- crop -----------------------------------------------------------------
@@ -274,16 +297,40 @@ def render(lin: np.ndarray, crop: tuple[float, float, float] | None = None) -> R
     return Rendered(frame.astype(">u2").tobytes(), jpg.getvalue(), png.getvalue(), crop)
 
 
-def master(lin: np.ndarray) -> bytes:
-    """A ~1600 px sRGB JPEG (quality 95, 4:4:4): enough to re-crop at full quality."""
+def _fit(lin: np.ndarray, scale: float) -> np.ndarray:
+    """The whole photo, scaled (never up), Lanczos in linear light, as sRGB 0-1."""
     h, w = lin.shape[:2]
-    scale = min(1.0, MASTER / max(w, h))
+    scale = min(1.0, scale)
     mw, mh = max(1, round(w * scale)), max(1, round(h * scale))
     chans = [
         np.asarray(Image.fromarray(np.ascontiguousarray(lin[..., c]), "F").resize((mw, mh), Image.LANCZOS))
         for c in range(3)
     ]
-    enc = linear_to_srgb(np.clip(np.stack(chans, axis=-1), 0, 1))
+    return linear_to_srgb(np.clip(np.stack(chans, axis=-1), 0, 1))
+
+
+def _jpeg(enc: np.ndarray, quality: int) -> bytes:
     out = io.BytesIO()
-    Image.fromarray((enc * 255 + 0.5).astype(np.uint8), "RGB").save(out, "JPEG", quality=95, subsampling=0)
+    Image.fromarray((enc * 255 + 0.5).astype(np.uint8), "RGB").save(out, "JPEG", quality=quality, subsampling=0)
     return out.getvalue()
+
+
+def master(lin: np.ndarray) -> bytes:
+    """A ~1600 px sRGB JPEG (quality 95, 4:4:4): enough to re-crop at full quality."""
+    h, w = lin.shape[:2]
+    return _jpeg(_fit(lin, MASTER / max(w, h)), 95)
+
+
+@dataclass
+class Panel:
+    jpeg: bytes  # the whole photo, its own shape, at most PANEL_W x PANEL_H
+    width: int
+    height: int
+
+
+def panel(lin: np.ndarray) -> Panel:
+    """brick1982's copy: uncropped, fitted inside PANEL_W x PANEL_H, a light unsharp
+    mask after the downscale (as the frame has), quality 92, 4:4:4."""
+    h, w = lin.shape[:2]
+    enc = unsharp(_fit(lin, min(PANEL_W / w, PANEL_H / h)))
+    return Panel(_jpeg(enc, 92), enc.shape[1], enc.shape[0])

@@ -18,7 +18,7 @@ has no network.
     GET  /preview?id=          PNG: exactly what the Presto shows
     GET  /master?id=           JPEG ~1600 px (the crop editor's picture)
     GET  /manifest.json        what the Presto shows, in order
-    GET  /photo/<id>.jpg|.rgb565  the Presto's files
+    GET  /photo/<id>.jpg|.rgb565  the Presto's files; .panel.jpg brick1982's
     GET  /device/manifest.json, /device/bundle  the Presto's own code (device.py, presto#9)
     GET  /health /ready /metrics
 
@@ -80,7 +80,7 @@ MEDIA_UPLOADS = Counter("media_uploads_total", "Media uploads, by kind and resul
 SYNCS = Counter("media_sync_requests_total", "Sync manifests served, by device", ["device"])
 READ_CHUNK = 1 << 20  # request bodies are copied to disk this much at a time
 SHA256 = re.compile(r"[0-9a-f]{64}")
-PHOTO_FILE = re.compile(r"^/photo/([0-9a-f]{16})\.(jpg|rgb565)$")
+PHOTO_FILE = re.compile(r"^/photo/([0-9a-f]{16})\.(panel\.jpg|jpg|rgb565)$")
 SHOWING_FOR_S = 30 * 60  # a report older than this: the Presto isn't on Photos (or is off)
 MAX_DELETE = 500  # photos per /api/delete-many (the library's ticked ones)
 ID_JSON_BYTES = 24  # one id in a JSON list: 16 hex digits, quotes, a comma, a space and slack
@@ -301,7 +301,7 @@ def make_handler(
             m = PHOTO_FILE.match(path)
             if m:
                 pid, ext = m.groups()
-                ctype = "image/jpeg" if ext == "jpg" else "application/octet-stream"
+                ctype = "image/jpeg" if ext.endswith("jpg") else "application/octet-stream"
                 return self.file(store.p("out", f"{pid}.{ext}"), ctype, "public, max-age=31536000, immutable")
             self.json(404, {"error": "not found"})
 
