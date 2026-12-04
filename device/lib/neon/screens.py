@@ -241,9 +241,14 @@ class Photos(Screen):
             except OSError:
                 names = []
             self.files = [("jpeg", "/sd/gallery/" + n, n) for n in names]
-        # A random order, the photo on screen first if it's still there.
+        # A random order, the photo on screen first if it's still there. A changed
+        # list (a sync added or removed a photo) starts a new round.
+        self._reorder(photosync.shuffled([f[2] for f in self.files], first=cur))
+
+    def _reorder(self, names):
+        """self.files in the order of names (each a file's name), from the top."""
         by_name = {f[2]: f for f in self.files}
-        self.files = [by_name[n] for n in photosync.shuffled(by_name, first=cur)]
+        self.files = [by_name[n] for n in names]
         self.i = 0
 
     def _hold(self):
@@ -299,10 +304,7 @@ class Photos(Screen):
             if len(self.files) > 1:
                 self.i += 1
                 if self.i >= len(self.files):  # the round's over: a new shuffle
-                    by_name = {f[2]: f for f in self.files}
-                    order = photosync.new_round(by_name, self.files[-1][2])
-                    self.files = [by_name[n] for n in order]
-                    self.i = 0
+                    self._reorder(photosync.new_round([f[2] for f in self.files], self.files[-1][2]))
                 self._hold()
                 self.dirty = True
         if (

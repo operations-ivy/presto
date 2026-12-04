@@ -51,9 +51,9 @@ def plan(manifest, local):
 
 
 def shuffled(names, first=None, rand=random.random):
-    """names in a random order (the user, 2026-12-04), Fisher-Yates: MicroPython's
+    """names (any iterable) in a random order, by Fisher-Yates: MicroPython's
     random has no shuffle. `first` leads if it's there (the photo on screen when
-    the list changed)."""
+    the list changed). Random, not the manifest's order: the user, 2026-12-04."""
     out = list(names)
     for i in range(len(out) - 1, 0, -1):
         j = int(rand() * (i + 1))

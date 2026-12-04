@@ -2,6 +2,7 @@ import calendar
 import datetime as dt
 import errno
 import json
+import random
 import types
 from pathlib import Path
 
@@ -887,16 +888,30 @@ def test_a_light_goes_by_its_settings_name():
     assert h.name("light.lamp2") == "light.lamp2"  # not known yet
 
 
-def test_photos_shuffled_with_the_one_on_screen_first():
-    names = ["a", "b", "c", "d", "e"]
-    orders = {tuple(photosync.shuffled(names)) for _ in range(200)}
-    assert all(sorted(o) == names for o in orders)
-    assert len(orders) > 20  # random, not the manifest's order
-    assert all(photosync.shuffled(names, first="d")[0] == "d" for _ in range(20))
-    assert sorted(photosync.shuffled(names, first="gone")) == names  # gone: no lead
-    assert photosync.shuffled([]) == []
-    assert photosync.shuffled(["a"], first="a") == ["a"]
+PHOTOS = ["a", "b", "c", "d", "e"]
 
+
+def test_photos_shuffled_in_a_random_order():
+    rand = random.Random(1982).random  # seeded: the same draws every run
+    orders = {tuple(photosync.shuffled(PHOTOS, rand=rand)) for _ in range(200)}
+    assert all(sorted(o) == PHOTOS for o in orders)
+    assert len(orders) > 20  # random, not the manifest's order
+
+
+def test_the_photo_on_screen_leads():
+    assert all(photosync.shuffled(PHOTOS, first="d")[0] == "d" for _ in range(20))
+
+
+@pytest.mark.parametrize(
+    ("names", "first", "want"),
+    [([], None, []), (["a"], "a", ["a"])],
+)
+def test_shuffling_nothing_or_one(names, first, want):
+    assert photosync.shuffled(names, first=first) == want
+
+
+def test_a_photo_thats_gone_doesnt_lead():
+    assert sorted(photosync.shuffled(PHOTOS, first="gone")) == PHOTOS
 
 def test_a_new_round_never_starts_with_the_last_photo():
     assert all(photosync.new_round(["a", "b", "c"], "b")[0] != "b" for _ in range(100))
