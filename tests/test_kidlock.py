@@ -86,46 +86,97 @@ def test_tap_box():
 
 
 class FakeDisplay:
+    """Records what's drawn: (pen, x, y, w, h); a pixel is 1x1, text a box 6*scale px a letter."""
+
     def __init__(self):
-        self.pen, self.pixels = None, []
+        self.pen, self.drawn, self.words = None, [], []
 
     def set_pen(self, pen):
         self.pen = pen
 
     def pixel(self, x, y):
-        self.pixels.append((self.pen, x, y))
+        self.drawn.append((self.pen, x, y, 1, 1))
+
+    def rectangle(self, x, y, w, h):
+        self.drawn.append((self.pen, x, y, w, h))
+
+    def measure_text(self, s, scale):
+        return 6 * scale * len(s)
+
+    def text(self, s, x, y, wrap, scale):
+        self.words.append((self.pen, s))
+        self.drawn.append((self.pen, x, y, self.measure_text(s, scale), 8 * scale))
 
 
 class Pens:
-    red, phosphor = "red", "phosphor"
+    red, phosphor, night, line = "red", "phosphor", "night", "line"
 
 
-def _drawn(lock):
+def _drawn(lock, now_ms=0):
     d = FakeDisplay()
-    lock.draw(d, Pens)
-    return d.pixels
+    lock.draw(d, Pens, now_ms)
+    return d
+
+
+def _on_screen(d):
+    return all(0 <= x and x + w <= 240 and 0 <= y and y + h <= 240 for _, x, y, w, h in d.drawn)
+
+
+def _under_the_thumb(d):
+    """Anything drawn in the padlock's corner (the tap box), but the padlock itself."""
+    bx, by, bw, bh = kidlock.TAP_BOX
+    under = []
+    for pen, x, y, w, h in d.drawn:
+        padlock_pixel = w == h == 1
+        overlaps = x < bx + bw and bx < x + w and y < by + bh and by < y + h
+        if overlaps and not padlock_pixel:
+            under.append((pen, x, y, w, h))
+    return under
 
 
 def test_padlock_red_and_shut_then_green_and_open():
     lock = kidlock.KidLock(True)
-    shut = _drawn(lock)
-    assert {p for p, _, _ in shut} == {"red"}
-    assert all(0 <= x < 240 and 0 <= y < 240 for _, x, y in shut)
+    shut = _drawn(lock).drawn
+    assert {r[0] for r in shut} == {"red"}
     lock.unlock(0)
-    opened = _drawn(lock)
-    assert {p for p, _, _ in opened} == {"phosphor"}
-    assert {(x, y) for _, x, y in opened} != {(x, y) for _, x, y in shut}  # it looks open
+    opened = _drawn(lock, now_ms=10_000).drawn  # the card's time is up: only the padlock
+    assert {r[0] for r in opened} == {"phosphor"}
+    assert {r[1:3] for r in opened} != {r[1:3] for r in shut}  # it looks open
 
 
-def test_bar_grows_under_the_padlock():
+def test_holding_shows_the_card_in_the_middle_and_the_bar_grows():
     lock = kidlock.KidLock(True)
-    bare = len(_drawn(lock))
     held(lock, 2500)
     half = _drawn(lock)
-    assert len(half) == bare + 2 * (kidlock.BAR[2] // 2)
-    assert all(0 <= x < 240 and 0 <= y < 240 for _, x, y in half)
+    assert ("red", "HOLD TO UNLOCK") in half.words
+    assert _on_screen(half) and not _under_the_thumb(half)
+    bx, by, bw, bh = kidlock.BAR
+    assert ("phosphor", bx, by, bw // 2, bh) in half.drawn  # half full, in the colour it's heading to
     held(lock, 5000)
-    assert len(_drawn(lock)) == bare + 2 * kidlock.BAR[2]
+    assert ("phosphor", bx, by, bw, bh) in _drawn(lock).drawn
+
+
+def test_the_card_says_which_way_it_went_then_goes():
+    lock = kidlock.KidLock(True)
+    assert lock.unlock(1000)
+    lock.release()
+    up = _drawn(lock, now_ms=1000 + kidlock.FLASH_MS - 1)
+    assert ("phosphor", "UNLOCKED") in up.words
+    assert _on_screen(up) and not _under_the_thumb(up)
+    assert not lock.flash_over(1000 + kidlock.FLASH_MS - 1)
+    assert lock.flash_over(1000 + kidlock.FLASH_MS)  # once: the screen redraws without it
+    assert not lock.flash_over(1000 + kidlock.FLASH_MS + 1)
+    assert not _drawn(lock, now_ms=1000 + kidlock.FLASH_MS).words
+    assert lock.lock(5000)
+    assert ("red", "LOCKED") in _drawn(lock, now_ms=5000).words
+
+
+def test_locking_itself_says_nothing():
+    lock = kidlock.KidLock(True, relock_seconds=60)
+    lock.unlock(0)
+    lock.flash_over(kidlock.FLASH_MS)
+    assert lock.step(61_000)  # nobody's there to see it
+    assert not _drawn(lock, now_ms=61_000).words
 
 
 def test_shackle_shut_and_open():
