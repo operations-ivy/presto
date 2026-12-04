@@ -5,7 +5,7 @@ import os
 import random
 import time
 
-from neon import card, fx, hue, pager, theme, uplink, weatherfx, wx
+from neon import card, fx, hue, pager, photosync, theme, uplink, weatherfx, wx
 
 W = H = 240
 
@@ -200,7 +200,8 @@ class Weather(Screen):
 
 class Photos(Screen):
     """The upload page's photos (240x240 RGB565 frames synced to /sd/feed), else the
-    JPEGs in /sd/gallery. Tap right half: next; left half: previous.
+    JPEGs in /sd/gallery, in a random order: every photo once a round, then a new
+    shuffle. Tap right half: next; left half: previous.
 
     The photo on screen is held in RAM: every redraw (the switch's static, the HOME
     button) is a 7 ms copy, and the card is read only when the photo changes
@@ -240,8 +241,15 @@ class Photos(Screen):
             except OSError:
                 names = []
             self.files = [("jpeg", "/sd/gallery/" + n, n) for n in names]
-        names = [f[2] for f in self.files]
-        self.i = names.index(cur) if cur in names else 0  # stay on the same photo if it's still there
+        # A random order, the photo on screen first if it's still there. A changed
+        # list (a sync added or removed a photo) starts a new round.
+        self._reorder(photosync.shuffled([f[2] for f in self.files], first=cur))
+
+    def _reorder(self, names):
+        """self.files in the order of names (each a file's name), from the top."""
+        by_name = {f[2]: f for f in self.files}
+        self.files = [by_name[n] for n in names]
+        self.i = 0
 
     def _hold(self):
         """Load the current photo into self.frame (the slow part, once per photo)."""
@@ -294,7 +302,9 @@ class Photos(Screen):
         if self.files and time.ticks_diff(now_ms, self.shown_at) > self.ctx.settings["photo_seconds"] * 1000:
             self.shown_at = now_ms
             if len(self.files) > 1:
-                self.i = (self.i + 1) % len(self.files)
+                self.i += 1
+                if self.i >= len(self.files):  # the round's over: a new shuffle
+                    self._reorder(photosync.new_round([f[2] for f in self.files], self.files[-1][2]))
                 self._hold()
                 self.dirty = True
         if (
