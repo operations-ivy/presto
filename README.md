@@ -92,12 +92,15 @@ chimes with a bell envelope at `chirp_volume`.
 - **Transitions**: TV static. The old screen breaks up into noise bars and
   tear lines, and the new one tunes in as the static thins out.
 - **Backlight by the clock** (`dimmer.py`, the user, 2026-12-02): full
-  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.5,
-  half: 0.02 flickered) the rest of the time, and dim until the clock has synced.
+  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.3 since
+  2026-12-04: 0.5 looked no dimmer, 0.02 flickered) the rest of the time, and dim
+  until the clock has synced. `/metrics` shows both: `presto_backlight_level`
+  and `presto_clock_synced`.
 - **Room sensor on the LAN** (presto#8): `http://presto:8767/room.json` for Home
   Assistant (`up`, `temperature_f`, `humidity`, `pressure_hpa`, `lux`; nulls and
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
-  (`presto_room_*`, and `presto_wifi_rssi_dbm`: the Wi-Fi signal while connected). Served between frames without blocking; `room_port: 0` turns it off.
+  (`presto_room_*`, `presto_wifi_rssi_dbm`: the Wi-Fi signal while connected, and
+  `presto_backlight_level` / `presto_clock_synced`). Served between frames without blocking; `room_port: 0` turns it off.
 - **Back LEDs**: they follow the Hue lamp (`leds_light`), its colour at full
   saturation and at full brightness (`leds_floor` 1.0, whatever the lamp's level), since they
   face the wall; dark when it's off. While Home Assistant can't be reached (or

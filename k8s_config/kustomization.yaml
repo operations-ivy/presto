@@ -35,4 +35,4 @@ configMapGenerator:
 
 images:
   - name: whitepatrick/presto-photos
-    newTag: 0.23.2
+    newTag: 0.23.3

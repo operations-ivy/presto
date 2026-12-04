@@ -111,3 +111,14 @@ def test_wifi_signal_in_the_metrics(tmp_path):
     assert "presto_wifi_rssi_dbm -58\n" in body
     assert "presto_wifi_rssi" not in roomhttp.respond("GET", "/metrics", ROOM, 0, g, rssi=lambda: None)[2]
     assert "presto_wifi_rssi" not in roomhttp.respond("GET", "/metrics", ROOM, 0, g)[2]
+
+
+def test_backlight_and_clock_in_the_metrics(tmp_path):
+    g, _ = gate(tmp_path)
+    body = roomhttp.respond("GET", "/metrics", ROOM, 0, g, screen=lambda: (0.3, True))[2]
+    assert "# TYPE presto_backlight_level gauge" in body
+    assert "presto_backlight_level 0.30\n" in body and "presto_clock_synced 1\n" in body
+    before = roomhttp.respond("GET", "/metrics", ROOM, 0, g, screen=lambda: (None, False))[2]
+    assert "presto_backlight_level" not in before  # nothing set yet
+    assert "presto_clock_synced 0\n" in before
+    assert "presto_clock_synced" not in roomhttp.respond("GET", "/metrics", ROOM, 0, g)[2]
