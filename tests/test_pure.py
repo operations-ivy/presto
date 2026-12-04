@@ -123,7 +123,7 @@ def test_conf_rejects_nesting():
 def test_repo_settings_parse():
     s = conf.parse(SETTINGS.read_text())
     assert s["arm_left"] == "photos" and s["utc_offset"] == -5 and s["dst"] == "us"
-    assert s["arm_down"] == "lights" and s["lights"].startswith("light.lamp=office")
+    assert s["arm_down"] == "lights" and s["lights"].startswith("light.lamp2=bedroom")
 
 
 # --- wx ------------------------------------------------------------------
@@ -481,7 +481,7 @@ def test_brick_feed_setting():
 
 def test_leds_follow_the_lamp_by_default():
     s = conf.load("device/settings.yaml", {})
-    assert s["leds_light"] == "light.lamp" and s["leds_floor"] == 1.0
+    assert s["leds_light"] == "light.lamp2" and s["leds_floor"] == 1.0
     assert "plasma_url" not in s
 
 
@@ -837,10 +837,11 @@ def test_parse_lights_names_and_order(text, want):
     assert hue.parse_lights(text) == want
 
 
-def test_the_presto_settings_list_the_three_lights_by_room():
+def test_the_presto_settings_list_only_the_bedroom_lamp():
+    # The Presto is in the bedroom (2026-12-04): LAMP2 only; the office lamp is brick1982's.
     entities, names = hue.parse_lights(conf.parse(SETTINGS.read_text())["lights"])
-    assert entities == THREE
-    assert [names[e] for e in entities] == ["office", "bedroom", "living room"]
+    assert entities == ["light.lamp2"]
+    assert names["light.lamp2"] == "bedroom"
 
 
 def test_each_command_names_exactly_one_light():

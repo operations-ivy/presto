@@ -67,12 +67,14 @@ chimes with a bell envelope at `chirp_volume`.
   green: ACCESS GRANTED) and NITE. Every command shows the bytes it sent and
   Home Assistant's answer with its round trip; the readout decrypts into place
   when the light changes. `lights` in settings lists them, each with its name
-  (`light.lamp=office, light.lamp2=bedroom, light.living_room_lamp3=living
-  room`). The readout's top line is the one the keys act on and its place
-  (`OFFICE 1/3`); tap the readout for the next. **One light at a time, never in
+  (`light.lamp2=bedroom, light.living_room_lamp3=living room`). Since the
+  Presto moved to the bedroom (2026-12-04) it lists only the bedroom lamp,
+  LAMP2, and the back LEDs follow it (`leds_light`); the office lamp is
+  brick1982's. The readout's top line is the one the keys act on and its
+  place (`BEDROOM 1/1`); with more than one, tap the readout for the next. **One light at a time, never in
   sync** (the user, 2026-11-19): every command names exactly one configured
   light, and `hue.send` refuses a list, a group, `all` or a light not in
-  settings. The app opens on the first light (office) each time. It talks to `ha_url` (plain HTTP on the LAN: a TLS connect stalls the
+  settings. The app opens on the first light each time. It talks to `ha_url` (plain HTTP on the LAN: a TLS connect stalls the
   Presto ~3 s) as Home Assistant's Presto user, `HA_TOKEN` in `secrets.py`.
 - **ALERTS** (presto#52): the homelab's pager, from Alertmanager through
   presto-alerts (below), never the phone. What's firing, worst first: a
