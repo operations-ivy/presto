@@ -30,7 +30,9 @@ from pathlib import Path
 ORIGINAL_DAYS = 7
 DIRS = ("inbox", "originals", "masters", "out", "previews", "meta")
 # a photo's made files (its original, any extension, and meta/ are deleted on their own)
-PHOTO_FILES = (("masters", ".jpg"), ("out", ".rgb565"), ("out", ".jpg"), ("out", ".panel.jpg"), ("previews", ".png"))
+PHOTO_FILES = (
+    ("masters", ".jpg"), ("out", ".rgb565"), ("out", ".jpg"), ("out", ".panel.jpg"), ("previews", ".png"),
+)
 
 
 def photo_id(data: bytes) -> str:
@@ -45,7 +47,8 @@ def rev(m: dict) -> int:
 
 def panel_entry(m: dict) -> dict:
     """brick1982's copy in the manifest, once made (the Presto ignores it): its
-    URL, its size, and the day it was taken (else None: the page shows `added`)."""
+    URL, its size, and `taken`, the day the camera took it (None if it didn't
+    say: the page shows `added` instead). {} before the copy is made."""
     if "panel" not in m:
         return {}
     w, h = m["panel"]

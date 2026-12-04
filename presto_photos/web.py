@@ -301,7 +301,7 @@ def make_handler(
             m = PHOTO_FILE.match(path)
             if m:
                 pid, ext = m.groups()
-                ctype = "image/jpeg" if ext.endswith("jpg") else "application/octet-stream"
+                ctype = "image/jpeg" if ext in ("jpg", "panel.jpg") else "application/octet-stream"
                 return self.file(store.p("out", f"{pid}.{ext}"), ctype, "public, max-age=31536000, immutable")
             self.json(404, {"error": "not found"})
 

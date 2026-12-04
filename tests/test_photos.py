@@ -494,13 +494,21 @@ def dated(size, when="2019:07:04 18:30:00", fmt="JPEG"):
 def test_the_panel_copy_keeps_the_shape(size, want):
     lin, _ = pipeline.decode(jpeg(size))
     p = pipeline.panel(lin)
-    assert (p.width, p.height) == want == Image.open(io.BytesIO(p.jpeg)).size
+    assert (p.width, p.height) == want
+    assert Image.open(io.BytesIO(p.jpeg)).size == want  # the record says the file's size
 
 
 @pytest.mark.parametrize("fmt", ["JPEG", "HEIF"])
 def test_taken_from_exif(fmt):
     assert pipeline.decode(dated((400, 300), fmt=fmt))[1].taken == "2019-07-04"
-    assert pipeline.decode(dated((400, 300), "0000:00:00 00:00:00"))[1].taken is None  # unset in the camera
+
+
+@pytest.mark.parametrize("when", ["0000:00:00 00:00:00", "2019:13:45 10:00:00", "yesterday"])
+def test_no_date_unless_a_real_one(when):
+    assert pipeline.decode(dated((400, 300), when))[1].taken is None  # unset in the camera, impossible, junk
+
+
+def test_no_exif_no_date():
     assert pipeline.decode(jpeg())[1].taken is None
 
 

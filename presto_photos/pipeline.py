@@ -18,6 +18,7 @@ its own shape, at most PANEL_W x PANEL_H (panel()), and the day it was taken.
 
 from __future__ import annotations
 
+import datetime
 import io
 import re
 from dataclasses import dataclass
@@ -31,6 +32,8 @@ pillow_heif.register_heif_opener()
 SIZE = 240  # the frame's side; a photo rendered at another size is redone (worker)
 MASTER = 1600
 PANEL_W, PANEL_H = 440, 600  # brick1982's PHOTOS: the frame's inside on its 480x800 screen
+EXIF_IFD, DATE_TIME_ORIGINAL, DATE_TIME = 0x8769, 0x9003, 0x0132  # the camera's date (taken_on)
+TAKEN = re.compile(r"^(\d{4}):(\d{2}):(\d{2})")
 MAX_PIXELS = 100_000_000  # refuse absurd images (decompression bombs)
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
@@ -144,10 +147,6 @@ def decode(data: bytes) -> tuple[np.ndarray, Source]:
     return lin, Source(fmt, w, h, colour, depth, taken)
 
 
-EXIF_IFD, DATE_TIME_ORIGINAL, DATE_TIME = 0x8769, 0x9003, 0x0132
-TAKEN = re.compile(r"^(\d{4}):(\d{2}):(\d{2})")
-
-
 def taken_on(im: Image.Image) -> str | None:
     """The day the camera says it took the photo ("YYYY-MM-DD"), or None."""
     try:
@@ -156,9 +155,10 @@ def taken_on(im: Image.Image) -> str | None:
     except Exception:  # a broken EXIF block isn't worth refusing the photo for
         return None
     m = TAKEN.match(str(raw or ""))
-    if not m or m.group(1) == "0000":
+    try:  # "0000:00:00" (a camera with no clock set) and impossible days aren't dates
+        return datetime.date(*map(int, m.groups())).isoformat() if m else None
+    except ValueError:
         return None
-    return "-".join(m.groups())
 
 
 # --- crop -----------------------------------------------------------------
@@ -297,10 +297,11 @@ def render(lin: np.ndarray, crop: tuple[float, float, float] | None = None) -> R
     return Rendered(frame.astype(">u2").tobytes(), jpg.getvalue(), png.getvalue(), crop)
 
 
-def _fit(lin: np.ndarray, scale: float) -> np.ndarray:
-    """The whole photo, scaled (never up), Lanczos in linear light, as sRGB 0-1."""
+def _fit(lin: np.ndarray, max_w: float, max_h: float) -> np.ndarray:
+    """The whole photo inside max_w x max_h (never scaled up), Lanczos in linear
+    light, as sRGB 0-1."""
     h, w = lin.shape[:2]
-    scale = min(1.0, scale)
+    scale = min(1.0, max_w / w, max_h / h)
     mw, mh = max(1, round(w * scale)), max(1, round(h * scale))
     chans = [
         np.asarray(Image.fromarray(np.ascontiguousarray(lin[..., c]), "F").resize((mw, mh), Image.LANCZOS))
@@ -317,8 +318,7 @@ def _jpeg(enc: np.ndarray, quality: int) -> bytes:
 
 def master(lin: np.ndarray) -> bytes:
     """A ~1600 px sRGB JPEG (quality 95, 4:4:4): enough to re-crop at full quality."""
-    h, w = lin.shape[:2]
-    return _jpeg(_fit(lin, MASTER / max(w, h)), 95)
+    return _jpeg(_fit(lin, MASTER, MASTER), 95)
 
 
 @dataclass
@@ -331,6 +331,5 @@ class Panel:
 def panel(lin: np.ndarray) -> Panel:
     """brick1982's copy: uncropped, fitted inside PANEL_W x PANEL_H, a light unsharp
     mask after the downscale (as the frame has), quality 92, 4:4:4."""
-    h, w = lin.shape[:2]
-    enc = unsharp(_fit(lin, min(PANEL_W / w, PANEL_H / h)))
+    enc = unsharp(_fit(lin, PANEL_W, PANEL_H))
     return Panel(_jpeg(enc, 92), enc.shape[1], enc.shape[0])
