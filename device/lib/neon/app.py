@@ -20,7 +20,7 @@ DEFAULTS = {
     "chirp": False,
     "chirp_volume": 0.005,  # 0..1 of the piezo's duty: 0.005 is a soft tick
     "bright_hours": "06:00-19:00",  # full brightness then; outside them night_backlight (dimmer.py)
-    "night_backlight": 0.5,  # 0..1: half brightness (0.02 flickered) (the LEDs stay on: the user, 2026-11-06)
+    "night_backlight": 0.3,  # 0..1 (0.5 looked no dimmer, 0.02 flickered; the LEDs stay on: the user, 2026-11-06)
     "photo_feed": "https://presto.brick.nozdormu.cloud",  # the upload page; empty: /sd/gallery only
     "feed_minutes": 10,  # how often to look for new photos
     "brick_feed": "https://presto.brick.nozdormu.cloud/brick.json",  # the Brick screen's uplink; empty: none
@@ -66,7 +66,13 @@ def run(presto, secrets):
     ctx.clock = services.Clock(s["utc_offset"], None if s["dst"] == "none" else s["dst"])
     ctx.weather = services.Weather(secrets, ctx.fahrenheit)
     ctx.room = services.Room(ctx.fahrenheit, s["temp_offset_c"])
-    room_server = roomhttp.Server(ctx.room, s["room_port"], leds=presto, rssi=ctx.net.rssi) if s["room_port"] else None
+    room_server = (
+        roomhttp.Server(
+            ctx.room, s["room_port"], leds=presto, rssi=ctx.net.rssi, screen=lambda: (ctx.backlight, ctx.clock.valid)
+        )
+        if s["room_port"]
+        else None
+    )
     ctx.uplink = uplink.Uplink(s["brick_feed"])  # presto-feed: Brick's pages and Weather's rooms
     ctx.pager = pager.Pager(s["alerts_url"], s["alerts_minutes"] * 60)  # presto-alerts (presto#52)
     ctx.goto = None  # a screen asks for a switch (Home's badge -> ALERTS); the loop does it

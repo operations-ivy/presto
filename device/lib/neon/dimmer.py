@@ -1,11 +1,13 @@
 """The backlight by the clock (the user, 2026-12-02: the Presto is on the bedside table).
 
 Full brightness during `bright_hours` (06:00-19:00); outside them, `night_backlight`
-(half). Before the clock has synced the time is unknown, so it stays dim: better a dim
+(0.3). Before the clock has synced the time is unknown, so it stays dim: better a dim
 screen at noon for a minute than a bright one at 3 AM. Pure, tested on CPython.
 """
 
 # night_backlight was 0.02, almost black, and flickered (the user, 2026-12-03: half instead).
+# Half power (0.5) then looked no dimmer than full: the eye reads brightness roughly
+# logarithmically. 0.3 since 2026-12-04 (the user's pick).
 
 DAY = 1.0
 
