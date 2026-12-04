@@ -190,6 +190,18 @@ The tab sends `POST /api/delete-many` with `{"ids": [...]}` (up to 500,
 page-only like every change): a bad id refuses the lot, ids already gone are
 skipped, and the Presto's manifest is rewritten once, after them all.
 
+## brick1982's PHOTOS (0.24.0)
+
+brick1982's wall panel (brick-panel) shows the same photos, but whole and in
+their own shape inside a neon frame, not the Presto's 240x240 crops. So each
+photo also gets `out/<id>.panel.jpg`: uncropped, fitted inside 440x600, never
+scaled up. The camera's date (EXIF `DateTimeOriginal`) goes in the record as
+`taken`. In `/manifest.json`, the photo's entry gets `panel`, `panel_w`,
+`panel_h` and `taken` (the Presto ignores them). Photos from before 0.24.0 get
+theirs from their master on the converter's next pass. With the original
+expired, their EXIF is gone too, so `taken` is null and the panel shows when
+they were added.
+
 ## Duplicate photos (presto#19)
 
 A photo's id is the first 16 hex digits of its SHA-256, so its record in the

@@ -93,6 +93,8 @@ def convert_one(store: Store, up: str) -> str | None:
     store.p("originals", f"{pid}.{ext}").write_bytes(data)
     store.p("masters", pid + ".jpg").write_bytes(pipeline.master(lin))
     _write_outputs(store, pid, r)
+    pan = pipeline.panel(lin)
+    _write_panel(store, pid, pan)
     m.update(
         status="ready",
         converted=int(time.time()),
@@ -103,6 +105,8 @@ def convert_one(store: Store, up: str) -> str | None:
         crop_auto=True,
         size=r.size,
         downgraded=transcoded(src.format, info),
+        taken=src.taken,
+        panel=[pan.width, pan.height],
     )
     store.save_meta(m)
     store.drop_upload(up)
@@ -166,6 +170,40 @@ def resize(store: Store, m: dict) -> None:
     log.info("photo resized", photo=pid, size=r.size)
 
 
+def _write_panel(store: Store, pid: str, p: pipeline.Panel) -> None:
+    """brick1982's copy (out/<id>.panel.jpg); the caller puts its size in the record."""
+    store.p("out", pid + ".panel.jpg").write_bytes(p.jpeg)
+
+
+def wants_panel(m: dict) -> bool:
+    """A ready photo from before brick1982's copies (2026-12-04), not yet tried."""
+    return m.get("status") == "ready" and "panel" not in m and not m.get("panel_error")
+
+
+def add_panel(store: Store, m: dict) -> None:
+    """Make brick1982's copy of an older photo, from its original or its master
+    (the whole picture either way: the master is uncropped). Its EXIF date is
+    gone with the original after ORIGINAL_DAYS, so only a newer one has `taken`."""
+    pid = m["id"]
+    with brick_observe.span("photos panel", **{"photos.id": pid}):
+        try:
+            lin, src = pipeline.decode(_source(store, m).read_bytes())
+            p = pipeline.panel(lin)
+        except Exception as e:
+            m["panel_error"] = repr(e)  # not retried every pass
+            store.save_meta(m)
+            CONVERTED.labels("panel_error").inc()
+            log.exception("panel copy failed", photo=pid)
+            return
+    _write_panel(store, pid, p)
+    m["panel"] = [p.width, p.height]
+    if src.taken and not m.get("taken"):
+        m["taken"] = src.taken
+    store.save_meta(m)
+    CONVERTED.labels("panel").inc()
+    log.info("photo panel copy made", photo=pid, width=p.width, height=p.height)
+
+
 def _write_outputs(store: Store, pid: str, r: pipeline.Rendered) -> None:
     store.p("out", pid + ".rgb565").write_bytes(r.rgb565)
     store.p("out", pid + ".jpg").write_bytes(r.jpeg)
@@ -182,14 +220,18 @@ def tick(store: Store) -> int:
         if m.get("status") == "recrop":
             recrop(store, m)
             done += 1
-    resized = 0
+    redone = 0  # re-rendered at the new size, or given brick1982's copy
     for m in store.photos():
         if stale_size(m):
             resize(store, m)
-            resized += 1
-    if resized:
+            redone += 1
+    for m in store.photos():
+        if wants_panel(m):
+            add_panel(store, m)
+            redone += 1
+    if redone:
         store.write_manifest()  # once, after all of them
-        done += resized
+        done += redone
     store.expire_originals()
     store.sweep_parts()
     photos = store.photos()

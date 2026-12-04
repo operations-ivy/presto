@@ -218,6 +218,9 @@ def test_upload_to_presto_files(site):
     assert code == 200 and len(frame) == 240 * 240 * 2 and "immutable" in h["Cache-Control"]
     assert req(host, f"/preview?id={pid}")[2]["Content-Type"] == "image/png"
     assert req(host, f"/photo/{'0' * 16}.jpg")[0] == 404
+    code, panel, h = req(host, man["photos"][0]["panel"])  # brick1982's copy
+    assert code == 200 and h["Content-Type"] == "image/jpeg" and "immutable" in h["Cache-Control"]
+    assert Image.open(io.BytesIO(panel)).size == (440, 440)
     assert req(host, "/preview?id=../../etc/passwd")[0] == 400
 
 
@@ -470,3 +473,71 @@ def test_a_failed_photo_is_not_known(tmp_path):
     s.save_meta({"id": "0" * 16, "status": "failed"})
     s.save_meta({"id": "1" * 16, "status": "converting"})
     assert s.known("0" * 16) is None and s.known("1" * 16)["status"] == "converting"
+
+
+# --- brick1982's PHOTOS: the whole photo, its own shape -------------------
+def dated(size, when="2019:07:04 18:30:00", fmt="JPEG"):
+    """A photo the camera dated (EXIF DateTimeOriginal)."""
+    ex = Image.Exif()
+    ex.get_ifd(pipeline.EXIF_IFD)[pipeline.DATE_TIME_ORIGINAL] = when
+    b = io.BytesIO()
+    Image.new("RGB", size, (90, 120, 160)).save(b, fmt, exif=ex.tobytes(), quality=92)
+    return b.getvalue()
+
+
+@pytest.mark.parametrize(("size", "want"), [
+    ((4032, 3024), (440, 330)),  # landscape: as wide as the frame
+    ((3024, 4032), (440, 587)),  # portrait: as wide as the frame, under its height
+    ((1000, 3000), (200, 600)),  # a tall panorama: as tall as the frame
+    ((300, 200), (300, 200)),  # small: never scaled up
+])
+def test_the_panel_copy_keeps_the_shape(size, want):
+    lin, _ = pipeline.decode(jpeg(size))
+    p = pipeline.panel(lin)
+    assert (p.width, p.height) == want
+    assert Image.open(io.BytesIO(p.jpeg)).size == want  # the record says the file's size
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "HEIF"])
+def test_taken_from_exif(fmt):
+    assert pipeline.decode(dated((400, 300), fmt=fmt))[1].taken == "2019-07-04"
+
+
+@pytest.mark.parametrize("when", ["0000:00:00 00:00:00", "2019:13:45 10:00:00", "yesterday"])
+def test_no_date_unless_a_real_one(when):
+    assert pipeline.decode(dated((400, 300), when))[1].taken is None  # unset in the camera, impossible, junk
+
+
+def test_no_exif_no_date():
+    assert pipeline.decode(jpeg())[1].taken is None
+
+
+def test_a_new_photo_gets_its_panel_copy(tmp_path):
+    s = Store(tmp_path)
+    data = dated((1600, 900))
+    queue(s, data)
+    worker.tick(s)
+    pid = photo_id(data)
+    (p,) = s.write_manifest()["photos"]
+    assert p["panel"] == f"/photo/{pid}.panel.jpg?v={p['rev']}"
+    assert (p["panel_w"], p["panel_h"], p["taken"]) == (440, 248, "2019-07-04")
+    assert s.delete(pid) and not s.p("out", pid + ".panel.jpg").exists()
+
+
+def test_older_photos_get_theirs_from_the_master(tmp_path):
+    s = Store(tmp_path)
+    data = dated((900, 1600))
+    queue(s, data)
+    worker.tick(s)
+    pid = photo_id(data)
+    m = s.meta(pid)  # a photo from before the copies, its original expired
+    del m["panel"], m["taken"]
+    s.save_meta(m)
+    s.p("out", pid + ".panel.jpg").unlink()
+    s.expire_originals(now=time.time() + ORIGINAL_DAYS * 86400 + 60)
+    assert "panel" not in s.write_manifest()["photos"][0]  # the Presto's part as before
+    assert worker.tick(s) == 1
+    (p,) = json.loads(s.p("manifest.json").read_text())["photos"]
+    assert (p["panel_w"], p["panel_h"]) == (338, 600)
+    assert p["taken"] is None  # the master has no EXIF: the page shows `added`
+    assert worker.tick(s) == 0  # made once

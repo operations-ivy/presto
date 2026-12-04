@@ -7,6 +7,7 @@
     masters/<id>.jpg           ~1600 px, kept while the photo is on the frame (re-crops)
     out/<id>.rgb565            the Presto's frame (pipeline.SIZE square RGB565, big-endian)
     out/<id>.jpg               the same, as a JPEG
+    out/<id>.panel.jpg         brick1982's PHOTOS: the whole photo, its own shape
     previews/<id>.png          exactly what the frame looks like
     meta/<id>.json             the photo's record
     manifest.json              what the Presto shows, in order
@@ -29,7 +30,9 @@ from pathlib import Path
 ORIGINAL_DAYS = 7
 DIRS = ("inbox", "originals", "masters", "out", "previews", "meta")
 # a photo's made files (its original, any extension, and meta/ are deleted on their own)
-PHOTO_FILES = (("masters", ".jpg"), ("out", ".rgb565"), ("out", ".jpg"), ("previews", ".png"))
+PHOTO_FILES = (
+    ("masters", ".jpg"), ("out", ".rgb565"), ("out", ".jpg"), ("out", ".panel.jpg"), ("previews", ".png"),
+)
 
 
 def photo_id(data: bytes) -> str:
@@ -40,6 +43,16 @@ def rev(m: dict) -> int:
     """Which version of a photo's picture this is: when it was last made (converted,
     re-cropped, or re-rendered at a new frame size)."""
     return int(max(m.get(k) or 0 for k in ("added", "converted", "recropped", "rendered")))
+
+
+def panel_entry(m: dict) -> dict:
+    """brick1982's copy in the manifest, once made (the Presto ignores it): its
+    URL, its size, and `taken`, the day the camera took it (None if it didn't
+    say: the page shows `added` instead). {} before the copy is made."""
+    if "panel" not in m:
+        return {}
+    w, h = m["panel"]
+    return {"panel": f"/photo/{m['id']}.panel.jpg?v={rev(m)}", "panel_w": w, "panel_h": h, "taken": m.get("taken")}
 
 
 def valid_id(s: str) -> bool:
@@ -195,7 +208,8 @@ class Store:
             # only fetches frames its screen can show.
             "photos": [
                 {"id": m["id"], "rev": rev(m), "size": m.get("size", 480), "added": m.get("added"),
-                 "jpg": f"/photo/{m['id']}.jpg?v={rev(m)}", "rgb565": f"/photo/{m['id']}.rgb565?v={rev(m)}"}
+                 "jpg": f"/photo/{m['id']}.jpg?v={rev(m)}", "rgb565": f"/photo/{m['id']}.rgb565?v={rev(m)}",
+                 **panel_entry(m)}
                 for m in ready
             ],
         }
