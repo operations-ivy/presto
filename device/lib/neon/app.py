@@ -145,7 +145,7 @@ def run(presto, secrets):
         tab = plus.home_tab()
         if tab is not None:  # in an app: Home's arrow on the edge facing Home, one tap back
             screens_by_name[nav.HOME].edge_arrow(d, tab, now_ms)
-        lock.draw(d, ctx.pens)
+        lock.draw(d, ctx.pens, now_ms)
 
     from neon import watchdog
 
@@ -180,10 +180,10 @@ def run(presto, secrets):
                         else:  # from any screen: Home, then locked
                             if plus.current != nav.HOME:
                                 switch(nav.HOME)
-                            lock.lock()
+                            lock.lock(now)
                             services.log("locked by hand")
                             chirp.go_home()
-                        cur.dirty = True  # the padlock changes color
+                        cur.dirty = True  # the padlock changes color; the card says which way
                     elif lock.bar() != width:
                         cur.dirty = True  # the bar grows
             elif down is not None:
@@ -223,6 +223,8 @@ def run(presto, secrets):
                 if plus.current != nav.HOME:
                     switch(nav.HOME)
                 cur.dirty = True
+            elif lock.flash_over(now):
+                cur.dirty = True  # the LOCKED / UNLOCKED card's time is up
             elif lock.locked and plus.current != nav.HOME and time.ticks_diff(now, switched_at) > lock.relock_ms:
                 switch(nav.HOME)  # a critical alert opened ALERTS while locked: back after a while
 

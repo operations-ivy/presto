@@ -23,9 +23,11 @@ Navigation is by taps (swipes do nothing): each edge has a 64 px tap band.
 **Kid lock** (`kid_lock: true`, on the bedside table: the user, 2026-12-02):
 a small padlock sits top right on every screen: red and shut while locked,
 green and open while unlocked. The Presto starts locked, on Home, and every
-touch does nothing. Hold a finger on the padlock for 5 s to unlock it: a bar
-under it fills as you hold (the user, 2026-12-03: the corner taps were too
-fiddly). Unlocked, it works as below, and locks itself again (back to Home)
+touch does nothing. Hold a finger on the padlock for 5 s to unlock it (the
+user, 2026-12-03: the corner taps were too fiddly). The thumb hides the
+corner, so while you hold, a card in the middle shows a big padlock and a bar
+filling toward the switch, and then says UNLOCKED or LOCKED for 1.5 s (the
+user, 2026-12-04). Unlocked, it works as below, and locks itself again (back to Home)
 after `kid_lock_seconds` (60) with no touch, or at once with another 5 s hold
 on the green padlock (from any screen). A new critical alert still opens
 ALERTS while locked, and goes back to Home after the same time.
