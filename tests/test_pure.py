@@ -885,3 +885,19 @@ def test_a_light_goes_by_its_settings_name():
     assert h.name("light.lamp") == "office"
     assert h.name("light.living_room_lamp3") == "Hue lamp 3"
     assert h.name("light.lamp2") == "light.lamp2"  # not known yet
+
+
+def test_photos_shuffled_with_the_one_on_screen_first():
+    names = ["a", "b", "c", "d", "e"]
+    orders = {tuple(photosync.shuffled(names)) for _ in range(200)}
+    assert all(sorted(o) == names for o in orders)
+    assert len(orders) > 20  # random, not the manifest's order
+    assert all(photosync.shuffled(names, first="d")[0] == "d" for _ in range(20))
+    assert sorted(photosync.shuffled(names, first="gone")) == names  # gone: no lead
+    assert photosync.shuffled([]) == []
+    assert photosync.shuffled(["a"], first="a") == ["a"]
+
+
+def test_a_new_round_never_starts_with_the_last_photo():
+    assert all(photosync.new_round(["a", "b", "c"], "b")[0] != "b" for _ in range(100))
+    assert photosync.new_round(["a"], "a") == ["a"]
