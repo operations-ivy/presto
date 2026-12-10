@@ -87,12 +87,15 @@ spec:
           readOnlyRootFilesystem: true
           capabilities:
             drop: ["ALL"]
+        # No CPU limit: it averages ~11m, but its scans come in bursts and
+        # 500m throttled 10-28% of its periods (CPUThrottlingHigh,
+        # 2026-12-10), like chuck's postgres-exporter. The request keeps it
+        # fairly scheduled.
         resources:
           requests:
             cpu: 20m
             memory: 64Mi
           limits:  # it copies in 8 MB pieces; the page cache it fills is reclaimable
-            cpu: 500m
             memory: 256Mi
         # Alive: it answers (Prometheus' metrics server answers every path,
         # /health included), and the drive's markers read. A drive unplugged
