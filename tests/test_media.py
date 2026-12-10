@@ -207,7 +207,8 @@ def test_devices_yaml_mistakes(text, err):
 def test_variants_by_tags():
     tags = devices.load(default_devices())
     movie = item()
-    assert devices.wants(tags["brick9000"], movie)["path"] == "library/movies/A (2000).mkv"
+    # brick9000 is a small screen since presto 9817ec1: it takes the 480p copy.
+    assert devices.wants(tags["brick9000"], movie)["path"] == "480p/movies/A (2000).mp4"
     assert devices.wants(tags["rg476h"], movie) == {
         "kind": "movie",
         "share": "movies",
