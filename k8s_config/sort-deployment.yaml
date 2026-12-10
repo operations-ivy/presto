@@ -94,14 +94,21 @@ spec:
           limits:  # it copies in 8 MB pieces; the page cache it fills is reclaimable
             cpu: 500m
             memory: 256Mi
-        # Prometheus' metrics server answers every path, /health included.
+        # Alive: it answers (Prometheus' metrics server answers every path,
+        # /health included), and the drive's markers read. A drive unplugged
+        # and back leaves this pod dead mounts: restart it onto the new ones
+        # (homelab-context docs/stability.md, workstream 2).
         livenessProbe:
-          httpGet:
-            path: /health
-            port: http
+          exec:
+            command:
+            - sh
+            - -c
+            - >-
+              cat /movies/.brick-mounted /music/.brick-mounted >/dev/null &&
+              python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"
           initialDelaySeconds: 10
-          periodSeconds: 20
-          timeoutSeconds: 5
+          periodSeconds: 30
+          timeoutSeconds: 10
       volumes:
       - name: inbox
         persistentVolumeClaim:
@@ -112,8 +119,10 @@ spec:
           type: Directory
       - name: music
         hostPath:
+          # Directory: with the drive away the pod waits; it never makes an
+          # empty music folder on brick2000's own disk.
           path: /extra/music
-          type: DirectoryOrCreate
+          type: Directory
       - name: tmp
         emptyDir:
           medium: Memory
