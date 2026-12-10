@@ -1,10 +1,10 @@
 """The Hue lights, through Home Assistant: their state, and the light app's commands.
 
 The Presto calls Home Assistant itself, as its Presto user (HA_TOKEN in secrets.py,
-from home-assistant's scripts/setup). Plain HTTP on the LAN to brick2000:8123, where
+from home-assistant's scripts/setup). Plain HTTP on the LAN to bricktop:8123, where
 Home Assistant listens on the host's network: a ~50 ms request, not the ~3 s TLS
 connect of the cluster's front door.
-The lamp is a Bluetooth bulb Home Assistant drives through brick2000's radio, so a
+The lamp is a Bluetooth bulb Home Assistant drives through the ESPHome proxy, so a
 command can take a second or so.
 
 One light at a time, always (the user, 2026-11-19: the bulbs are set one by one and
