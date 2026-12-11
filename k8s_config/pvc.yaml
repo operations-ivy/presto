@@ -1,7 +1,7 @@
 # The photo store (presto_photos/store.py): uploads, the converted frames, the
 # ~1600 px masters, and originals for 7 days. The service caps itself at 5 GB
-# (PHOTOS_LIMIT_GB), so it never fills this. local-path, so on brick2000's NVMe
-# like every other PV; the web and converter pods share it there.
+# (PHOTOS_LIMIT_GB), so it never fills this. local-path, on bricktop's NVMe
+# since 2026-12-10; the web and converter pods share it there.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

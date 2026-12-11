@@ -19,9 +19,12 @@ spec:
       labels:
         app: presto-photos-web
     spec:
-      # The volume is on brick2000 (local-path), and so is this pod.
+      # Its volumes are on bricktop (local-path, since 2026-12-10), and so is
+      # this pod (amd64, tainted; the image is multi-arch).
       nodeSelector:
-        chuck.io/storage-node: "true"
+        kubernetes.io/hostname: bricktop
+      tolerations:
+      - {key: chuck.io/amd64, operator: Equal, value: "true", effect: NoSchedule}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:

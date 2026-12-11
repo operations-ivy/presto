@@ -1,17 +1,17 @@
 # The media sorter (presto_photos/sorter.py): files audio and video uploads
-# from the media inbox onto brick2000's media drive (/extra, exFAT), with
+# from the media inbox onto bricktop's /srv/extra (movies and music on ssd2), with
 # clean names, and keeps the library index the page's sync API reads.
 #
-# - uid 1000: the drive is mounted uid=1000 with 0755 folders, so only that
+# - uid 1000: /srv/extra is uid 1000's, with 0755 folders, so only that
 #   uid can write there. Group 65532 too: the page (uid 65532) owns the
 #   uploads, in a setgid, group-writable inbox/, so the sorter can remove
 #   what it has filed.
 # - It reads untrusted files (mutagen reads audio tags), so it's boxed in like
 #   the converter: no network but DNS and traces (networkpolicy.yaml), no
 #   service-account token, a read-only root, no capabilities.
-# - The movies folder must exist (the drive is mounted): `Directory`, so the
-#   pod waits rather than filing onto brick2000's root disk. music is new and
-#   made on first use; the sorter checks it's on the same disk as movies.
+# - The movies folder must exist (ssd2 is mounted): `Directory`, so the
+#   pod waits rather than filing onto bricktop's root disk. music is
+#   checked to be on the same disk as movies.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,9 +30,12 @@ spec:
       labels:
         app: presto-media-sort
     spec:
-      # The drive and the inbox volume are both on brick2000.
+      # /srv/extra and the inbox volume are both on bricktop (amd64, tainted;
+      # the image is multi-arch).
       nodeSelector:
-        kubernetes.io/hostname: brick2000
+        kubernetes.io/hostname: bricktop
+      tolerations:
+      - {key: chuck.io/amd64, operator: Equal, value: "true", effect: NoSchedule}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
@@ -118,13 +121,13 @@ spec:
           claimName: presto-media-inbox
       - name: movies
         hostPath:
-          path: /extra/movies
+          path: /srv/extra/movies
           type: Directory
       - name: music
         hostPath:
-          # Directory: with the drive away the pod waits; it never makes an
-          # empty music folder on brick2000's own disk.
-          path: /extra/music
+          # Directory: with ssd2 away the pod waits; it never makes an
+          # empty music folder on bricktop's own disk.
+          path: /srv/extra/music
           type: Directory
       - name: tmp
         emptyDir:

@@ -21,8 +21,11 @@ spec:
       labels:
         app: presto-photos-convert
     spec:
+      # Beside presto-photos (local-path, bricktop since 2026-12-10).
       nodeSelector:
-        chuck.io/storage-node: "true"
+        kubernetes.io/hostname: bricktop
+      tolerations:
+      - {key: chuck.io/amd64, operator: Equal, value: "true", effect: NoSchedule}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
