@@ -231,16 +231,16 @@ to their own volume, the media inbox (`presto-media-inbox`, 20 GB for all
 uploads together, 20 GB a file), in 16 MB chunks: a film is many short
 requests, each well inside the proxies' timeouts, and a dropped connection
 resumes where it stopped. The sorter (`presto-media-sort`) then files each
-one on brick2000's media drive and the page shows where it went.
+one on bricktop's /srv/extra and the page shows where it went.
 
 ### Kinds and names
 
 | Kind | When | Where (on the drive) |
 | --- | --- | --- |
-| show | a video with an episode number: `S01E02`, `1x02`, `Show - 01`, `Show Ep 01`, `Episode 01` | `/extra/movies/library/<series-slug>/Show - 01 - Title.ext` (`Show - S01E02 - Title.ext` with a season) |
-| movie | a video with a year: `Title (1988)`, `Title.1988.1080p...` | `/extra/movies/library/movies/Title (Year).ext` |
-| music | audio with artist and title tags (mutagen) | `/extra/music/library/<Artist>/<Album>/NN - Title.ext` (`D-NN` on multi-disc albums; `Singles` without an album; album artist first) |
-| review | anything else: no episode number and no year, a number after the year (`Birdy 1996 OVA 02`), audio without tags | `/extra/movies/review/` or `/extra/music/review/`, under its own name |
+| show | a video with an episode number: `S01E02`, `1x02`, `Show - 01`, `Show Ep 01`, `Episode 01` | `/srv/extra/movies/library/<series-slug>/Show - 01 - Title.ext` (`Show - S01E02 - Title.ext` with a season) |
+| movie | a video with a year: `Title (1988)`, `Title.1988.1080p...` | `/srv/extra/movies/library/movies/Title (Year).ext` |
+| music | audio with artist and title tags (mutagen) | `/srv/extra/music/library/<Artist>/<Album>/NN - Title.ext` (`D-NN` on multi-disc albums; `Singles` without an album; album artist first) |
+| review | anything else: no episode number and no year, a number after the year (`Birdy 1996 OVA 02`), audio without tags | `/srv/extra/movies/review/` or `/srv/extra/music/review/`, under its own name |
 | photo | `.heic .heif .jpg .jpeg .png` | the photo store, as before |
 
 Names follow the anime cleanup (2026-11-14). Release noise goes: `[Group]`
@@ -292,7 +292,7 @@ counts the rest).
 
 POSTs need the page's guard (same Origin and `X-Presto: 1`), like the photo
 calls. A manifest's paths are relative to a Samba share's root: `movies` is
-`/extra/movies` (`library/...` or `480p/...`), `music` is `/extra/music`. A
+`/srv/extra/movies` (`library/...` or `480p/...`), `music` is `/srv/extra/music`. A
 device pulls what it lacks or what changed (size, mtime) and removes what's
 no longer listed. The sorter rebuilds the index (`library.json` in the inbox)
 every 5 minutes and after each filing, so files added over Samba show up too.
