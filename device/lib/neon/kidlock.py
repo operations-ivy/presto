@@ -6,7 +6,7 @@ finger on it for HOLD_MS to lock or unlock (the user, 2026-12-03: the corner unl
 too fiddly). The thumb on the padlock hides the corner, so while it holds, a card
 in the middle shows a big padlock and a bar filling toward the switch; when it
 switches, the card says LOCKED or UNLOCKED for FLASH_MS (the user, 2026-12-04).
-Locked, the screen stays on Home and
+Locked, the screen stays on Home (or the idle slideshow) and
 every other touch is ignored. Unlocked, it locks itself after `kid_lock_seconds` with no
 touch. A new critical alert still opens ALERTS by itself.
 """

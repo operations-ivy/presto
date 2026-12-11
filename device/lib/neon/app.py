@@ -229,8 +229,12 @@ def run(presto, secrets):
                 cur.dirty = True
             elif lock.flash_over(now):
                 cur.dirty = True  # the LOCKED / UNLOCKED card's time is up
-            elif lock.locked and plus.current != nav.HOME and time.ticks_diff(now, switched_at) > lock.relock_ms:
-                switch(nav.HOME)  # a critical alert opened ALERTS while locked: back after a while
+            elif (
+                lock.locked
+                and plus.current not in (nav.HOME, s["idle_screen"])
+                and time.ticks_diff(now, switched_at) > lock.relock_ms
+            ):
+                switch(nav.HOME)  # a critical alert opened ALERTS while locked: back after a while (the slideshow stays)
 
             # --- idle: back to the resting screen ---
             idle = s["idle_screen"]
