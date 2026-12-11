@@ -6,7 +6,7 @@ finger on it for HOLD_MS to lock or unlock (the user, 2026-12-03: the corner unl
 too fiddly). The thumb on the padlock hides the corner, so while it holds, a card
 in the middle shows a big padlock and a bar filling toward the switch; when it
 switches, the card says LOCKED or UNLOCKED for FLASH_MS (the user, 2026-12-04).
-Locked, the screen stays on Home and
+Locked, the screen stays on Home (or the idle slideshow) and
 every other touch is ignored. Unlocked, it locks itself after `kid_lock_seconds` with no
 touch. A new critical alert still opens ALERTS by itself.
 """
@@ -62,6 +62,11 @@ class KidLock:
         self.held = 0.0
         self.last_touch = now_ms
         self.flash_at = None  # when it last switched by hand: the card says so for FLASH_MS
+
+    @property
+    def awake(self):
+        """Unlocked by hand (a lock that's off never counts): the backlight stays readable."""
+        return self.enabled and not self.locked
 
     def hold(self, x0, y0, x, y, held_ms):
         """A finger down at (x0, y0), now at (x, y), for held_ms. True when this hold

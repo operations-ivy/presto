@@ -42,7 +42,7 @@ ALERTS while locked, and goes back to Home after the same time.
 | On Home, tap LED (far lower-left corner) | switches the back LEDs off; tap again for on (struck out while off) |
 | Hold the padlock (top right) for 5 s | unlocks or locks the kid lock (locking goes Home first; only with `kid_lock: true`) |
 | Any other tap | the app's own action (Photos: right half next, left half previous; Home: glitch; ALERTS: an alert's summary, SILENCE 1H, back to the list) |
-| No touch for `idle_seconds` | nothing by default: Photos opens only by hand (the user, 2026-11-21); an `idle_screen` goes there |
+| No touch for `idle_seconds` | the photo slideshow (`idle_screen: photos`, 10 minutes: the user, 2026-12-11), locked or not; `idle_screen: null` stays put |
 
 Sound is off by default (`chirp: false`); turned on, it's soft two-note
 chimes with a bell envelope at `chirp_volume`.
@@ -93,10 +93,13 @@ chimes with a bell envelope at `chirp_volume`.
   (The old SIGNAL LOST screen is still `fun`.)
 - **Transitions**: TV static. The old screen breaks up into noise bars and
   tear lines, and the new one tunes in as the static thins out.
-- **Backlight by the clock** (`dimmer.py`, the user, 2026-12-02): full
-  brightness during `bright_hours` (06:00-19:00), `night_backlight` (0.3 since
-  2026-12-04: 0.5 looked no dimmer, 0.02 flickered) the rest of the time, and dim
-  until the clock has synced. `/metrics` shows both: `presto_backlight_level`
+- **Backlight by the clock, the room and the lock** (`dimmer.py`, the user,
+  2026-12-02 and 2026-12-11): full brightness during `bright_hours`
+  (06:00-19:00) while the room is lit. Otherwise `night_backlight` (0.02; it
+  may flicker) while the kid lock is shut and at least `awake_backlight` (0.4)
+  while it's unlocked. The light sensor counts the room dark at `dark_lux` (1)
+  or less for 5 minutes and lit at `light_lux` (3) or more for 5 minutes, so a
+  winter evening dims before 19:00. Dim until the clock has synced. `/metrics` shows both: `presto_backlight_level`
   and `presto_clock_synced`.
 - **Room sensor on the LAN** (presto#8): `http://presto:8767/room.json` for Home
   Assistant (`up`, `temperature_f`, `humidity`, `pressure_hpa`, `lux`; nulls and
@@ -125,7 +128,7 @@ art in `device/lib/neon/sprites.py`, like brick-status's `tools/pixel_art.py`).
 | --- | --- |
 | `device/main.py` | runs on boot: sets the hostname, `Presto(full_res=True)`, the app |
 | `device/lib/neon/` | the app. `app.py` loop, `home.py`, `screens.py`; pure modules (`nav`, `tz`, `conf`, `wx`, `sprites`) are tested on CPython |
-| `device/lib/neon/dimmer.py` | the backlight by the clock: bright hours, almost black outside them |
+| `device/lib/neon/dimmer.py` | the backlight by the clock, the light sensor and the kid lock |
 | `device/lib/neon/kidlock.py` | the kid lock: the padlock hold, the relock, the padlock |
 | `device/lib/neon/pager.py` | the pager's fetch, its sign's state and silence (presto#52) |
 | `device/lib/neon/roomhttp.py` | `/room.json` and `/metrics` on port 8767 (presto#8) |

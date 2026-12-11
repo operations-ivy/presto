@@ -1,7 +1,7 @@
 # presto settings (flat key: value only; see device/lib/neon/conf.py).
 # Location is private: LATITUDE / LONGITUDE go in secrets.py on the device, never here.
-idle_seconds: 14400    # 4 h with no touch: go to idle_screen, if one is set
-idle_screen: null      # stay on the current screen; a screen's name (photos) goes there when idle
+idle_seconds: 600      # 10 minutes with no touch: go to idle_screen (the user, 2026-12-11)
+idle_screen: photos    # the slideshow, locked or not; null stays on the current screen
 photo_seconds: 300     # a new photo every 5 minutes
 photo_feed: https://presto.brick.nozdormu.cloud  # the upload page; empty: /sd/gallery only
 feed_minutes: 10       # how often to look for new photos
@@ -21,8 +21,11 @@ dst: us                # us, eu or none
 temp_offset_c: 0.0     # the sensor stick reads warm next to the board: correct it here
 chirp: false           # soft chimes on navigation (off by default)
 chirp_volume: 0.005    # 0..1; 0.005 is a soft tick, 0 is silent
-bright_hours: 06:00-19:00  # full brightness then; outside them night_backlight
-night_backlight: 0.3   # 0..1: in the evening and night (the user, 2026-12-04: 0.5 looked no dimmer; 0.02 flickered; the LEDs stay on)
+bright_hours: 06:00-19:00  # full brightness then, while the room is lit; otherwise as below
+night_backlight: 0.02  # 0..1: locked, at night or in a dark room (the user, 2026-12-11: 0.3 too bright at 1 AM; flicker is fine)
+awake_backlight: 0.4   # 0..1: the least while unlocked, at night or in a dark room; locking goes back to night_backlight
+dark_lux: 1            # the room is dark at this many lux or less for 5 minutes (evenings read 0-1)
+light_lux: 3           # and lit again at this or more for 5 minutes (daytime reads 3-60)
 arm_up: weather
 arm_left: photos
 arm_right: brick
