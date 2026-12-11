@@ -63,6 +63,11 @@ class KidLock:
         self.last_touch = now_ms
         self.flash_at = None  # when it last switched by hand: the card says so for FLASH_MS
 
+    @property
+    def awake(self):
+        """Unlocked by hand (a lock that's off never counts): the backlight stays readable."""
+        return self.enabled and not self.locked
+
     def hold(self, x0, y0, x, y, held_ms):
         """A finger down at (x0, y0), now at (x, y), for held_ms. True when this hold
         reaches HOLD_MS on the padlock: the caller toggles, once per press."""

@@ -184,3 +184,11 @@ def test_shackle_shut_and_open():
     assert kidlock.LOCKED[3][right_leg] == "#"  # shut: the right leg reaches the body
     assert kidlock.UNLOCKED[3][right_leg] == "."  # open: lifted out
     assert len(kidlock.LOCKED) == len(kidlock.UNLOCKED)
+
+
+def test_awake_only_when_unlocked_by_hand():
+    lock = kidlock.KidLock(True)
+    assert lock.awake is False
+    lock.locked = False
+    assert lock.awake is True
+    assert kidlock.KidLock(False).awake is False  # off: never locked, never "awake"

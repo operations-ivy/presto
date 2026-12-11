@@ -22,7 +22,7 @@ DEFAULTS = {
     "bright_hours": "06:00-19:00",  # full brightness then; outside them night_backlight (dimmer.py)
     "night_backlight": 0.02,  # 0..1, locked at night or in a dark room (the user, 2026-12-11: flicker or not)
     "awake_backlight": 0.4,  # 0..1, the least while unlocked at night or in a dark room
-    "dark_lux": 1,  # the room is dark at this or less for 5 minutes (dimmer.Room)
+    "dark_lux": 1,  # the room is dark at this or less for 5 minutes (dimmer.Darkness)
     "light_lux": 3,  # and lit again at this or more for 5 minutes
     "photo_feed": "https://presto.brick.nozdormu.cloud",  # the upload page; empty: /sd/gallery only
     "feed_minutes": 10,  # how often to look for new photos
@@ -60,7 +60,7 @@ def run(presto, secrets):
     ctx.secrets = secrets
     ctx.settings = s = conf.load("/settings.yaml", DEFAULTS)
     ctx.bright_hours = dimmer.parse_hours(s["bright_hours"])
-    ctx.dimroom = dimmer.Room(s["dark_lux"], s["light_lux"])
+    ctx.darkness = dimmer.Darkness(s["dark_lux"], s["light_lux"])
     ctx.backlight = None  # the level last set
     ctx.fahrenheit = s["units"] == "imperial"
     ctx.pens = theme.Pens(d)
@@ -221,6 +221,7 @@ def run(presto, secrets):
                 # swipes do nothing: navigation is by taps (the user, 2026-11-03)
                 continue  # react to touches before drawing
 
+            idle = s["idle_screen"]
             # --- the kid lock: locks again when idle; locked, it rests on Home ---
             if lock.step(now):
                 services.log("locked")
@@ -231,13 +232,12 @@ def run(presto, secrets):
                 cur.dirty = True  # the LOCKED / UNLOCKED card's time is up
             elif (
                 lock.locked
-                and plus.current not in (nav.HOME, s["idle_screen"])
+                and plus.current not in (nav.HOME, idle)
                 and time.ticks_diff(now, switched_at) > lock.relock_ms
             ):
                 switch(nav.HOME)  # a critical alert opened ALERTS while locked: back after a while (the slideshow stays)
 
             # --- idle: back to the resting screen ---
-            idle = s["idle_screen"]
             if (
                 time.ticks_diff(now, last_touch) > s["idle_seconds"] * 1000
                 and plus.current != idle
@@ -305,11 +305,10 @@ def _light(ctx, presto, cur, now):
         lt = ctx.clock.now()
         minute = lt[3] * 60 + lt[4]
     lux = ctx.room.lux if roomhttp.fresh(ctx.room, now) else None
-    dark = ctx.dimroom.update(lux, now)
-    lock = ctx.kidlock
+    dark = ctx.darkness.update(lux, now)
     s = ctx.settings
     level = dimmer.backlight(ctx.bright_hours, minute, s["night_backlight"], dark=dark,
-                             unlocked=lock.enabled and not lock.locked, awake_level=s["awake_backlight"])
+                             unlocked=ctx.kidlock.awake, awake_level=s["awake_backlight"])
     if level != ctx.backlight:
         presto.set_backlight(level)
         ctx.backlight = level

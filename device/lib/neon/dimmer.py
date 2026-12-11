@@ -11,8 +11,7 @@ dim: better a dim screen at noon for a minute than a bright one at 3 AM. Pure, t
 on CPython.
 """
 
-# night_backlight was 0.02 (flickered), then 0.3 (2026-12-04), still too bright at
-# 1 AM; 0.02 again since 2026-12-11 (the user: the flicker doesn't matter).
+# night_backlight is 0.02 although it may flicker: 0.3 was too bright at 1 AM (the user, 2026-12-11).
 
 DAY = 1.0
 HOLD_MS = 5 * 60 * 1000  # the room this dark (or this lit) for five minutes switches it
@@ -47,7 +46,7 @@ def bright(window, minute):
     return minute >= start or minute < end
 
 
-class Room:
+class Darkness:
     """Whether the room is dark, from the light sensor, with hysteresis: it flips only
     after HOLD_MS of readings on the other side. No reading (None): it stays as it is."""
 
