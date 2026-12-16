@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-
 from neon import conf, dimmer
 
 WINDOW = dimmer.parse_hours("06:00-19:00")
@@ -113,3 +112,9 @@ def test_settings_have_the_new_keys():
     s = conf.parse((Path(__file__).resolve().parent.parent / "device" / "settings.yaml").read_text())
     assert s["night_backlight"] < s["awake_backlight"] <= 1
     assert s["dark_lux"] < s["light_lux"]
+
+
+def test_dimming_is_off_as_shipped():
+    """The user, 2026-12-15: the backlight stays at full; dimming: true brings dimmer.py back."""
+    settings = conf.parse((Path(__file__).resolve().parents[1] / "device" / "settings.yaml").read_text())
+    assert settings["dimming"] is False
