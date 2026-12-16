@@ -93,6 +93,8 @@ chimes with a bell envelope at `chirp_volume`.
   (The old SIGNAL LOST screen is still `fun`.)
 - **Transitions**: TV static. The old screen breaks up into noise bars and
   tear lines, and the new one tunes in as the static thins out.
+- **Dimming is off** (`dimming: false`, the user, 2026-12-15: "it never works"): the
+  backlight stays at full. With `dimming: true`, what follows applies.
 - **Backlight by the clock, the room and the lock** (`dimmer.py`, the user,
   2026-12-02 and 2026-12-11): full brightness during `bright_hours`
   (06:00-19:00) while the room is lit. Otherwise `night_backlight` (0.02; it

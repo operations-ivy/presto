@@ -19,6 +19,7 @@ DEFAULTS = {
     "temp_offset_c": 0.0,  # the sensor stick reads warm next to the board: correct it here
     "chirp": False,
     "chirp_volume": 0.005,  # 0..1 of the piezo's duty: 0.005 is a soft tick
+    "dimming": False,  # off: full brightness always (the user, 2026-12-15: "it never works"); true: dimmer.py
     "bright_hours": "06:00-19:00",  # full brightness then; outside them night_backlight (dimmer.py)
     "night_backlight": 0.02,  # 0..1, locked at night or in a dark room (the user, 2026-12-11: flicker or not)
     "awake_backlight": 0.4,  # 0..1, the least while unlocked at night or in a dark room
@@ -235,7 +236,8 @@ def run(presto, secrets):
                 and plus.current not in (nav.HOME, idle)
                 and time.ticks_diff(now, switched_at) > lock.relock_ms
             ):
-                switch(nav.HOME)  # a critical alert opened ALERTS while locked: back after a while (the slideshow stays)
+                # a critical alert opened ALERTS while locked: back after a while (the slideshow stays)
+                switch(nav.HOME)
 
             # --- idle: back to the resting screen ---
             if (
@@ -307,8 +309,17 @@ def _light(ctx, presto, cur, now):
     lux = ctx.room.lux if roomhttp.fresh(ctx.room, now) else None
     dark = ctx.darkness.update(lux, now)
     s = ctx.settings
-    level = dimmer.backlight(ctx.bright_hours, minute, s["night_backlight"], dark=dark,
-                             unlocked=ctx.kidlock.awake, awake_level=s["awake_backlight"])
+    if s["dimming"]:
+        level = dimmer.backlight(
+            ctx.bright_hours,
+            minute,
+            s["night_backlight"],
+            dark=dark,
+            unlocked=ctx.kidlock.awake,
+            awake_level=s["awake_backlight"],
+        )
+    else:
+        level = 1.0
     if level != ctx.backlight:
         presto.set_backlight(level)
         ctx.backlight = level
