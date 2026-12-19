@@ -8,7 +8,7 @@
 # from poetry.lock. pillow-heif's wheel carries its own libheif and libde265, so
 # no apt packages are needed. Bump the base deliberately, with the digest from:
 #   docker buildx imagetools inspect python:3.11-slim-bookworm
-ARG PYTHON=python:3.11-slim-bookworm@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fec56b
+ARG PYTHON=python:3.11-slim-bookworm@sha256:e71b1f7571b52420579dcbbc36b618151cb8658e6ad85a479ee247d1a784969f
 
 FROM ${PYTHON} AS deps
 ARG POETRY_VERSION=2.1.2
