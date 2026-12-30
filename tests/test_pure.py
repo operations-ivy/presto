@@ -124,7 +124,7 @@ def test_conf_rejects_nesting():
 def test_repo_settings_parse():
     s = conf.parse(SETTINGS.read_text())
     assert s["arm_left"] == "photos" and s["utc_offset"] == -5 and s["dst"] == "us"
-    assert s["arm_down"] == "lights" and s["lights"].startswith("light.lamp2=bedroom")
+    assert s["arm_down"] == "lights" and s["bulbs"] == "sensor.hue_bulbs"
 
 
 # --- wx ------------------------------------------------------------------
@@ -480,24 +480,25 @@ def test_brick_feed_setting():
 # --- the back LEDs follow the lamp ------------------------------------------
 
 
-def test_leds_follow_the_lamp_by_default():
+def test_leds_follow_the_presto_rooms_bulb():
     s = conf.load("device/settings.yaml", {})
-    assert s["leds_light"] == "light.lamp2" and s["leds_floor"] == 1.0
-    assert "plasma_url" not in s
+    assert s["leds_light"] == "light.bedroom_bedroom" and s["leds_floor"] == 1.0
+    assert s["bulbs"] == "sensor.hue_bulbs"
+    assert "lights" not in s  # no list to keep: the Bridge has it
 
 
 def test_led_rgb_is_none_until_the_light_is_known():
-    h = hue.Hue("http://brick2000:8123", "tok", ["light.lamp"])
-    assert h.led_rgb("light.lamp") is None
-    h.lights["light.lamp"] = hue.parse_state("light.lamp", {"state": "off", "attributes": {}})
-    assert h.led_rgb("light.lamp") == (0, 0, 0)
-    h.lights["light.lamp"] = hue.parse_state(
-        "light.lamp", {"state": "on", "attributes": {"brightness": 13, "rgb_color": [255, 137, 14]}}
-    )
-    r, g, b = h.led_rgb("light.lamp", floor=0.6)
+    h = hue.Hue("http://ha:8123", "tok")
+    assert h.led_rgb("light.den") is None
+    listed(h, bulb("light.den", "off"))
+    assert h.led_rgb("light.den") == (0, 0, 0)
+    listed(h, bulb("light.den", "on", level=5, rgb=[255, 137, 14]))
+    r, g, b = h.led_rgb("light.den", floor=0.6)
     assert r >= int(0.6 * 255) and r > g > b  # a 5 % night light still shows, warm
-    h.lights["light.lamp"] = None  # unavailable
-    assert h.led_rgb("light.lamp") is None
+    listed(h, bulb("light.den", "by_hand"))
+    assert h.led_rgb("light.den") == (0, 0, 0)  # switched off at the wall is off
+    listed(h, bulb("light.den", "unknown"), bridge=False)
+    assert h.led_rgb("light.den") is None
 
 
 # --- Home's rare sightings ---------------------------------------------------
@@ -653,30 +654,46 @@ def test_card_remounts_after_an_io_error_not_twice_in_a_row(monkeypatch):
 
 
 # --- hue -----------------------------------------------------------------
-LAMP_ON = {
-    "state": "on",
-    "attributes": {
-        "friendly_name": "Lamp",
-        "brightness": 128,
-        "color_mode": "color_temp",
-        "color_temp_kelvin": 2700,
-        "rgb_color": [255, 167, 87],
-    },
-}
+def bulb(entity, state, name="Den", level=None, rgb=None, kelvin=None):
+    """One entry of sensor.hue_bulbs' list, as home-assistant's lights.yaml makes it."""
+    return {"id": entity, "name": name, "room": "Den", "state": state, "level": level, "rgb": rgb, "kelvin": kelvin}
 
 
-def test_hue_parses_on_off_and_unavailable():
-    on = hue.parse_state("light.lamp", LAMP_ON)
-    assert on["name"] == "Lamp" and on["on"] and abs(on["bri"] - 128 / 255) < 1e-9
+def sensor(*bulbs, bridge=True):
+    return {"state": "1", "attributes": {"bridge": bridge, "bulbs": list(bulbs)}}
+
+
+def listed(h, *bulbs, bridge=True):
+    h._listed(json.dumps(sensor(*bulbs, bridge=bridge)))
+
+
+LAMP_ON = bulb("light.den", "on", level=50, rgb=[255, 167, 87], kelvin=2700)
+
+
+def parsed(entry):
+    return hue.parse_bulbs(sensor(entry))[1][0]
+
+
+def test_hue_parses_on_off_by_hand_and_unknown():
+    on = parsed(LAMP_ON)
+    assert on["name"] == "Den" and on["on"] and on["reach"] and on["bri"] == 0.5
     assert on["rgb"] == (255, 167, 87) and on["kelvin"] == 2700
-    off = hue.parse_state("light.lamp", {"state": "off", "attributes": {"friendly_name": "Lamp", "brightness": None}})
-    assert not off["on"] and off["bri"] == 0.0 and off["rgb"] is None
-    assert hue.parse_state("light.lamp", {"state": "unavailable", "attributes": {}}) is None
-    assert hue.parse_state("light.lamp", None) is None
+    off = parsed(bulb("light.den", "off"))
+    assert not off["on"] and off["reach"] and off["bri"] == 0.0 and off["rgb"] is None
+    by_hand = parsed(bulb("light.den", "by_hand"))
+    assert by_hand["by_hand"] and not by_hand["on"] and not by_hand["reach"]
+    unknown = parsed(bulb("light.den", "unknown"))
+    assert not unknown["by_hand"] and not unknown["reach"]
+
+
+def test_hue_without_the_sensors_list():
+    assert hue.parse_bulbs(None) is None
+    assert hue.parse_bulbs({"state": "unavailable", "attributes": {}}) is None
+    assert hue.parse_bulbs(sensor()) == (True, [])  # a Bridge with no bulbs
 
 
 def test_hue_leds_stay_bright_even_for_the_night_light():
-    on = hue.parse_state("light.lamp", LAMP_ON)
+    on = parsed(LAMP_ON)
     r, g, b = hue.led_colour(on)
     assert max(r, g, b) >= 0.6 * 255 and r > g > b  # the lamp's warm hue, pushed bright
     night = dict(on, bri=0.05)
@@ -687,9 +704,7 @@ def test_hue_leds_stay_bright_even_for_the_night_light():
     assert hue.led_colour(dict(on, rgb=None)) != (0, 0, 0)  # on without a colour: warm white
 
 
-def test_hue_bar_hexline_and_url():
-    assert hue.bar(0.5, 10) == "[#####.....]" and hue.bar(2, 4) == "[####]" and hue.bar(-1, 3) == "[...]"
-    assert hue.hexline(b'{"entity_id"', 4) == "7B 22 65 6E"
+def test_hue_url():
     assert hue.parse_url("http://brick2000:8123") == ("brick2000", 8123)
     assert hue.parse_url("http://ha/") == ("ha", 80)
 
@@ -703,29 +718,27 @@ def test_hue_scenes_are_turn_on_data():
         assert len(rgb) == 3 and max(rgb) == 255  # the key's colour, bright
 
 
-def lamp_state(on=True, brightness=255, **attrs):
-    return hue.parse_state(
-        "light.lamp", {"state": "on" if on else "off", "attributes": {"brightness": brightness, **attrs}}
-    )
+def lamp_state(on=True, level=100, **attrs):
+    return parsed(bulb("light.den", "on" if on else "off", level=level if on else None, **attrs))
 
 
 def test_scene_on_follows_the_lamps_state():
     scenes = {n: data for n, data, _ in hue.SCENES}
-    nite = lamp_state(brightness=13, color_temp_kelvin=2000, color_mode="color_temp")  # 13/255 = 5 %
+    nite = lamp_state(level=5, kelvin=2000)
     assert hue.scene_on(nite, scenes["NITE"])
     assert not hue.scene_on(nite, scenes["BRT"]) and not hue.scene_on(nite, scenes["RLX"])
-    hax = lamp_state(brightness=179, rgb_color=[10, 255, 80], color_mode="xy")  # 70 %, a nearby rgb
+    hax = lamp_state(level=70, rgb=[10, 255, 80])  # 70 %, a nearby rgb
     assert hue.scene_on(hax, scenes["HAX"]) and not hue.scene_on(hax, scenes["NITE"])
     assert not hue.scene_on(lamp_state(on=False), scenes["BRT"])
     assert not hue.scene_on(None, scenes["BRT"])
-    brt_dim = lamp_state(brightness=200, color_temp_kelvin=4000)  # 78 %: not BRT's 100
+    brt_dim = lamp_state(level=78, kelvin=4000)  # not BRT's 100
     assert not hue.scene_on(brt_dim, scenes["BRT"])
 
 
-def test_hue_without_a_token_or_lights_is_off():
-    assert not hue.Hue("http://brick2000:8123", "", ["light.lamp"]).configured
-    assert not hue.Hue("http://brick2000:8123", "t", [""]).configured
-    assert hue.Hue("http://brick2000:8123", "t", ["light.lamp"]).configured
+def test_hue_without_a_token_or_sensor_is_off():
+    assert not hue.Hue("http://ha:8123", "").configured
+    assert not hue.Hue("http://ha:8123", "t", "").configured
+    assert hue.Hue("http://ha:8123", "t").configured
 
 
 # --- hue: requests stepped between frames ------------------------------------
@@ -798,94 +811,94 @@ def test_exchange_times_out_and_refuses_quietly():
     assert ex.step(50) is None and ex.step(101) == (False, "TIMEOUT", b"")
 
 
-def test_hue_polls_then_sends_a_call_and_reports_it():
-    state = b'HTTP/1.0 200 OK\r\n\r\n{"state": "on", "attributes": {"brightness": 255, "friendly_name": "Lamp"}}'
-    socks = FakeSockets(state, b"HTTP/1.0 200 OK\r\n\r\n[]", state)
-    h = hue.Hue("http://brick2000:8123", "tok", ["light.lamp"], sockets=socks)
+def answer(*bulbs, bridge=True):
+    return b"HTTP/1.0 200 OK\r\n\r\n" + json.dumps(sensor(*bulbs, bridge=bridge)).encode()
+
+
+REFUSED_401 = b"HTTP/1.0 401 Unauthorized\r\n\r\n"
+
+
+def test_hue_lists_the_bridge_then_sends_a_call_and_reports_it():
+    socks = FakeSockets(answer(LAMP_ON), b"HTTP/1.0 200 OK\r\n\r\n[]", answer(bulb("light.den", "off")))
+    h = hue.Hue("http://ha:8123", "tok", sockets=socks)
     run_hue(h)
-    assert h.lights["light.lamp"]["on"] and h.lights["light.lamp"]["name"] == "Lamp"
-    h.send("turn_on", "light.lamp", {"brightness_pct": 40}, "scene.rlx")
+    assert h.bridge is True and h.lights["light.den"]["on"]
+    assert socks.made[0].sent.startswith(b"GET /api/states/sensor.hue_bulbs HTTP/1.0\r\n")
+    h.send("turn_on", "light.den", {"brightness_pct": 40}, "scene.rlx")
     assert h.busy
-    run_hue(h)
+    run_hue(h, 1200)  # the call, a moment for the Bridge, then the list again
     assert not h.busy and h.seq == 1
     ok, status, _, body, label = h.last
     assert ok and status == "200 OK" and label == "scene.rlx"
     assert b'"brightness_pct": 40' in body
     call = socks.made[1].sent
     assert call.startswith(b"POST /api/services/light/turn_on HTTP/1.0\r\n") and b"Bearer tok" in call
+    assert not h.lights["light.den"]["on"]
     assert all(s.closed for s in socks.made)
 
 
-def test_hue_marks_a_light_unavailable_when_home_assistant_refuses():
-    h = hue.Hue(
-        "http://brick2000:8123", "bad", ["light.lamp"], sockets=FakeSockets(b"HTTP/1.0 401 Unauthorized\r\n\r\n")
-    )
-    run_hue(h, 60)
-    assert "light.lamp" in h.lights and h.lights["light.lamp"] is None
+def test_hue_keeps_what_it_knew_through_a_blip_then_forgets():
+    h = hue.Hue("http://ha:8123", "tok", sockets=FakeSockets(answer(LAMP_ON), *[REFUSED_401] * 3))
+    run_hue(h)
+    for fails in (1, 2):
+        h.next_at = None
+        run_hue(h, 100)
+        assert h.fails == fails and h.lights  # one missed answer isn't a lost light
+    h.next_at = None
+    run_hue(h, 100)
+    assert h.lights == {} and h.bulbs == [] and h.bridge is None
+
+
+def test_new_bulbs_appear_and_removed_ones_go():
+    h = hue.Hue("http://ha:8123", "tok")
+    listed(h, LAMP_ON)
+    listed(h, LAMP_ON, bulb("light.attic", "off", name="Attic"))
+    assert [b["name"] for b in h.bulbs] == ["Den", "Attic"]
+    listed(h, bulb("light.attic", "off", name="Attic"))
+    assert list(h.lights) == ["light.attic"]
 
 
 # --- one light at a time, never in sync (the user, 2026-11-19) ------------------
-THREE = ["light.lamp", "light.lamp2", "light.living_room_lamp3"]
+THREE = ["light.den", "light.attic", "light.porch"]
 
 
-@pytest.mark.parametrize("text,want", [
-    ("light.lamp=office, light.lamp2 = bedroom,light.living_room_lamp3=living room",
-     (THREE, {"light.lamp": "office", "light.lamp2": "bedroom", "light.living_room_lamp3": "living room"})),
-    ("light.lamp", (["light.lamp"], {})),
-    (None, ([], {})),
-])
-def test_parse_lights_names_and_order(text, want):
-    assert hue.parse_lights(text) == want
+@pytest.fixture
+def three():
+    h = hue.Hue("http://ha:8123", "tok")
+    listed(h, *[bulb(entity, "off") for entity in THREE])
+    return h
 
 
-def test_the_presto_settings_list_only_the_bedroom_lamp():
-    # The Presto is in the bedroom (2026-12-04): LAMP2 only; the office lamp is brick1982's.
-    entities, names = hue.parse_lights(conf.parse(SETTINGS.read_text())["lights"])
-    assert entities == ["light.lamp2"]
-    assert names["light.lamp2"] == "bedroom"
-
-
-def test_each_command_names_exactly_one_light():
-    h = hue.Hue("http://brick2000:8123", "tok", THREE)
-    for e in THREE:
-        assert h.send("turn_on", e, {"brightness_pct": 40})
-    assert [json.loads(c[2])["entity_id"] for c in h.calls] == THREE  # one call per light, each its own
+def test_each_command_names_exactly_one_light(three):
+    for entity in THREE:
+        assert three.send("turn_on", entity, {"brightness_pct": 40})
+    assert [json.loads(call[2])["entity_id"] for call in three.calls] == THREE  # one call per light, each its own
 
 
 @pytest.mark.parametrize("target", [
     pytest.param(THREE, id="a-list"),
-    pytest.param("light.lamp,light.lamp2", id="a-comma-list"),
+    pytest.param("light.den,light.attic", id="a-comma-list"),
     pytest.param("all", id="all"),
-    pytest.param("light.kitchen", id="not-ours"),
+    pytest.param("light.den_room", id="not-on-the-bridge"),
     pytest.param(None, id="none"),
 ])
-def test_anything_but_one_of_our_lights_is_refused(target):
-    h = hue.Hue("http://brick2000:8123", "tok", THREE)
-    assert h.send("toggle", target) is False
-    assert not h.calls and not h.busy
-    assert h.last[0] is False and h.seq == 1
+def test_anything_but_one_of_the_bridges_bulbs_is_refused(three, target):
+    assert three.send("toggle", target) is False
+    assert not three.calls and not three.busy
+    assert three.last[0] is False and three.seq == 1
 
 
-def test_a_group_is_refused_once_its_state_says_so():
-    h = hue.Hue("http://brick2000:8123", "tok", ["light.living_room"])
-    h.lights["light.living_room"] = hue.parse_state("light.living_room", {
-        "state": "on", "attributes": {"entity_id": ["light.lamp", "light.lamp2"], "friendly_name": "Living room"}})
-    assert h.send("turn_on", "light.living_room") is False and not h.calls
+@pytest.mark.parametrize(("state", "why"), [("by_hand", "OFF AT SWITCH"), ("unknown", "BRIDGE DOWN")])
+def test_a_bulb_out_of_reach_takes_no_command(state, why):
+    h = hue.Hue("http://ha:8123", "tok")
+    listed(h, bulb("light.den", state))
+    assert h.send("turn_on", "light.den") is False and not h.calls
+    assert h.last[1] == why
 
 
-def test_data_cannot_aim_a_command_elsewhere():
-    h = hue.Hue("http://brick2000:8123", "tok", THREE)
-    h.send("turn_on", "light.lamp", {"entity_id": THREE, "area_id": "bedroom", "brightness_pct": 5})
-    assert json.loads(h.calls[0][2]) == {"entity_id": "light.lamp", "brightness_pct": 5}
-
-
-def test_a_light_goes_by_its_settings_name():
-    h = hue.Hue("http://brick2000:8123", "tok", THREE, names={"light.lamp": "office"})
-    h.lights["light.living_room_lamp3"] = hue.parse_state("light.living_room_lamp3", {
-        "state": "off", "attributes": {"friendly_name": "Hue lamp 3"}})
-    assert h.name("light.lamp") == "office"
-    assert h.name("light.living_room_lamp3") == "Hue lamp 3"
-    assert h.name("light.lamp2") == "light.lamp2"  # not known yet
+def test_data_cannot_aim_a_command_elsewhere(three):
+    three.send("turn_on", "light.den", {"entity_id": THREE, "area_id": "den", "brightness_pct": 5})
+    assert json.loads(three.calls[0][2]) == {"entity_id": "light.den", "brightness_pct": 5}
 
 
 PHOTOS = ["a", "b", "c", "d", "e"]

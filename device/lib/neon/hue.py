@@ -4,24 +4,29 @@ The Presto calls Home Assistant itself, as its Presto user (HA_TOKEN in secrets.
 from home-assistant's scripts/setup). Plain HTTP on the LAN to bricktop:8123, where
 Home Assistant listens on the host's network: a ~50 ms request, not the ~3 s TLS
 connect of the cluster's front door.
-The lamp is a Bluetooth bulb Home Assistant drives through the ESPHome proxy, so a
-command can take a second or so.
+
+Which lights: every bulb on the Hue Bridge, from Home Assistant's sensor.hue_bulbs
+(home-assistant's k8s_config/ha/lights.yaml), one request for all of them. Nothing is
+listed here. A bulb the Bridge can't reach while it answers is "by hand": switched off
+at the wall. It counts as off, and takes no command.
 
 One light at a time, always (the user, 2026-11-19: the bulbs are set one by one and
-NEVER in sync from the Presto): every command names exactly one of the configured
-lights, never a list, a group (a light.* with members) or "all", and send() refuses
-anything else. The app shows which light its keys act on and cycles them with a tap.
+NEVER in sync from the Presto): every command names exactly one of the Bridge's bulbs,
+never a list, a room or "all" (the sensor lists no rooms), and send() refuses anything
+else.
 
 The Presto's back LEDs follow one of them (settings: leds_light): its colour, bright,
-since they face away from the user; off with it. The pure parts (parse_state,
-led_colour, bar, hexline, the scenes) are tested on the laptop; Hue does the I/O.
+since they face away from the user; off with it. The pure parts (parse_bulbs,
+led_colour, the scenes) are tested on the laptop; Hue does the I/O.
 """
 
 import json
 import time
 
 POLL_MS = 3000
-TIMEOUT_S = 12.0  # a service call waits for the bulb's Bluetooth write; a reconnect takes ~10 s
+TIMEOUT_S = 12.0  # a service call waits for the Bridge
+SETTLE_MS = 400  # after a command, before asking: Home Assistant hears the bulb's new state from the Bridge
+LOST_AFTER = 3  # failed requests in a row before what's shown is forgotten
 POLL_TIMEOUT_S = 2.0  # a state read is Home Assistant's memory (stepped: it doesn't hold up the screen)
 
 # The app's scene keys: light.turn_on data, like brick-status's lamp.yaml, and each
@@ -53,39 +58,29 @@ def scene_on(light, data):
 TARGET_KEYS = ("entity_id", "area_id", "device_id", "floor_id", "label_id")
 
 
-def parse_lights(text):
-    """settings' lights -> ([entity, ...], {entity: name}): comma-separated entities,
-    each with an optional name after "=" (light.lamp=office)."""
-    entities, names = [], {}
-    for item in str(text or "").split(","):
-        entity, _, name = item.partition("=")
-        entity, name = entity.strip(), name.strip()
-        if entity:
-            entities.append(entity)
-            if name:
-                names[entity] = name
-    return entities, names
-
-
-def parse_state(entity, js):
-    """Home Assistant's /api/states/<entity> -> {entity, name, on, bri 0..1, rgb, kelvin},
-    or None when it's unavailable."""
-    state = (js or {}).get("state")
-    if state not in ("on", "off"):
+def parse_bulbs(js):
+    """sensor.hue_bulbs' /api/states answer -> (whether the Bridge answers, [bulb, ...]):
+    {entity, name, on, by_hand, reach (takes commands), bri 0..1, rgb, kelvin}. None
+    without the sensor's attributes (Home Assistant is starting)."""
+    attrs = (js or {}).get("attributes") or {}
+    if "bulbs" not in attrs:
         return None
-    a = js.get("attributes") or {}
-    rgb = a.get("rgb_color")
-    on = state == "on"
-    return {
-        "entity": entity,
-        "name": a.get("friendly_name") or entity.split(".", 1)[-1],
-        "on": on,
-        "bri": (a.get("brightness") or 0) / 255 if on else 0.0,
-        "rgb": tuple(int(c) for c in rgb) if on and rgb and len(rgb) == 3 else None,
-        "kelvin": a.get("color_temp_kelvin") if on else None,
-        "mode": a.get("color_mode"),
-        "group": bool(a.get("entity_id") or a.get("is_hue_group")),  # a room or group: never sent to
-    }
+    bulbs = []
+    for b in attrs["bulbs"] or ():
+        state, rgb = b["state"], b.get("rgb")
+        bulbs.append(
+            {
+                "entity": b["id"],
+                "name": b.get("name") or b["id"].split(".", 1)[-1],
+                "on": state == "on",
+                "by_hand": state == "by_hand",
+                "reach": state in ("on", "off"),
+                "bri": (b.get("level") or 0) / 100,
+                "rgb": tuple(int(c) for c in rgb) if rgb and len(rgb) == 3 else None,
+                "kelvin": b.get("kelvin"),
+            }
+        )
+    return bool(attrs.get("bridge")), bulbs
 
 
 def led_colour(light, floor=0.6):
@@ -98,17 +93,6 @@ def led_colour(light, floor=0.6):
     peak = max(r, g, b) or 1
     k = (floor + (1 - floor) * max(0.0, min(1.0, light["bri"]))) * 255 / peak
     return (min(255, int(r * k)), min(255, int(g * k)), min(255, int(b * k)))
-
-
-def bar(frac, width=12):
-    """[#######.....]"""
-    n = int(round(max(0.0, min(1.0, frac)) * width))
-    return "[" + "#" * n + "." * (width - n) + "]"
-
-
-def hexline(data, n=8):
-    """The first n bytes of what went over the wire, as hex: 7B 22 65 6E ..."""
-    return " ".join("%02X" % b for b in bytes(data)[:n])
 
 
 def parse_url(url):
@@ -188,20 +172,19 @@ class Hue:
     """The lights' state (polled while something wants it) and commands to them, one
     request at a time, each stepped between frames (Exchange); commands go first."""
 
-    def __init__(self, url, token, entities, sockets=None, names=None):
+    def __init__(self, url, token, sensor="sensor.hue_bulbs", sockets=None):
         self.url = url or ""
         self.token = token or ""
-        self.entities = [e for e in entities if e]
-        self.names = names or {}  # entity -> the name the app shows (settings: lights)
-        self.lights = {}  # entity -> parse_state(), or None while unavailable
+        self.sensor = sensor or ""  # Home Assistant's list of the Bridge's bulbs
+        self.bulbs = []  # parse_bulbs()' list, in its order
+        self.lights = {}  # the same bulbs, by entity
+        self.bridge = None  # whether the Bridge answers; None: not known
         self.next_at = None  # poll at the first step
         self.addr = None  # resolved once: the router's DNS is slow
         self.fails = 0
         self.calls = []  # (service, entity, body, label) waiting their turn
-        self.to_poll = []  # entities left in this poll
         self.call_job = None  # the command on the wire: (service, entity, body, label, started)
-        self.poll_entity = None  # or the light whose state is
-        self.exchange = None
+        self.exchange = None  # it, or a poll
         if sockets is None:
             import socket as sockets
         self.sockets = sockets  # getaddrinfo() and socket(): the module, or the tests' fakes
@@ -210,7 +193,7 @@ class Hue:
 
     @property
     def configured(self):
-        return bool(self.url and self.token and self.entities)
+        return bool(self.url and self.token and self.sensor)
 
     @property
     def busy(self):
@@ -218,33 +201,32 @@ class Hue:
         return bool(self.calls) or self.call_job is not None
 
     def led_rgb(self, entity, floor=0.6):
-        """led_colour() of entity, or None while its state isn't known."""
+        """led_colour() of entity (dark when it's off by hand), or None while its state
+        isn't known."""
         light = self.lights.get(entity)
-        return None if light is None else led_colour(light, floor)
+        if light is None or not (light["reach"] or light["by_hand"]):
+            return None
+        return led_colour(light, floor)
 
-    def name(self, entity):
-        """What the app calls a light: its name in settings, else Home Assistant's."""
-        light = self.lights.get(entity)
-        return self.names.get(entity) or (light["name"] if light else entity)
-
-    def one_light(self, entity):
-        """Whether entity is one of our lights, alone: a configured light.* that isn't a
-        group (module docstring)."""
-        # `not in self.entities` alone rejects lists and "all" today; the type and comma
-        # checks stay on purpose, belt and braces for a safety rule (the user's).
-        if not isinstance(entity, str) or entity not in self.entities or "," in entity:
-            return False
-        light = self.lights.get(entity)
-        return not (light and light.get("group"))
+    def refusal(self, entity):
+        """Why entity can't take a command, or None: it must be one of the Bridge's bulbs,
+        alone (module docstring), and in reach."""
+        if not isinstance(entity, str) or entity not in self.lights:
+            return "ONE LIGHT ONLY"
+        light = self.lights[entity]
+        if light["by_hand"]:
+            return "OFF AT SWITCH"
+        return None if light["reach"] else "BRIDGE DOWN"
 
     def send(self, service, entity, data=None, label=None):
         """Queue light.<service> on entity, and only on it; its result lands in last (seq
-        goes up). Refused (False, nothing sent) for anything but one of our lights."""
+        goes up). Refused (False, nothing sent) for anything but one bulb in reach."""
         label = label or "light." + service
-        if not self.one_light(entity):
-            self.last = (False, "REFUSED: ONE LIGHT ONLY", 0, b"", label)
+        why = self.refusal(entity)
+        if why is not None:
+            self.last = (False, why, 0, b"", label)
             self.seq += 1
-            print("[neon] hue: refused %s on %r: one light at a time" % (label, entity))
+            print("[neon] hue: refused %s on %r: %s" % (label, entity, why))
             return False
         payload = {k: v for k, v in (data or {}).items() if k not in TARGET_KEYS}
         payload["entity_id"] = entity
@@ -264,12 +246,9 @@ class Hue:
             service, entity, body, label = self.calls.pop(0)
             self.call_job = (service, entity, body, label, now_ms)
             self._start("POST", "/api/services/light/" + service, body, now_ms, TIMEOUT_S)
-        elif self.to_poll:
-            self.poll_entity = self.to_poll.pop(0)
-            self._start("GET", "/api/states/" + self.poll_entity, b"", now_ms, POLL_TIMEOUT_S)
         elif self.next_at is None or _ticks_since(now_ms, self.next_at) >= 0:
-            self.next_at = _ticks_add(now_ms, POLL_MS * (1 if self.fails < 3 else 10))
-            self.to_poll = list(self.entities)
+            self.next_at = _ticks_add(now_ms, POLL_MS * (1 if self.fails < LOST_AFTER else 10))
+            self._start("GET", "/api/states/" + self.sensor, b"", now_ms, POLL_TIMEOUT_S)
 
     def _start(self, method, path, body, now_ms, timeout_s):
         host, port = parse_url(self.url)
@@ -294,16 +273,12 @@ class Hue:
                 pass
             self.exchange = None
         self.fails = 0 if ok else self.fails + 1
-        if self.fails >= 3:
+        if self.fails >= LOST_AFTER:
             self.addr = None  # it may have moved
-        if self.fails == 3:
+        if self.fails == LOST_AFTER:
             print("[neon] hue: {}{}".format(status, " " + repr(error) if error else ""))
-        if self.poll_entity is not None:
-            e, self.poll_entity = self.poll_entity, None
-            try:
-                self.lights[e] = parse_state(e, json.loads(body)) if ok else None
-            except ValueError:
-                self.lights[e] = None
+        if self.call_job is None:
+            self._listed(body if ok else None)
             return
         service, entity, sent, label, started = self.call_job
         self.call_job = None
@@ -311,4 +286,16 @@ class Hue:
         self.last = (ok, status, ms, sent, label)
         self.seq += 1
         print("[neon] hue: %s %s -> %s, %d ms" % (label, entity, status, ms))
-        self.next_at = None  # see what it did
+        self.next_at = _ticks_add(now_ms, SETTLE_MS)  # see what it did
+
+    def _listed(self, body):
+        """A poll's answer; None: it failed. What's known stands until LOST_AFTER fails."""
+        try:
+            listed = parse_bulbs(json.loads(body)) if body is not None else None
+        except (ValueError, KeyError, TypeError):
+            listed = None
+        if listed is not None:
+            self.bridge, self.bulbs = listed
+        elif body is not None or self.fails >= LOST_AFTER:
+            self.bridge, self.bulbs = None, []
+        self.lights = {b["entity"]: b for b in self.bulbs}
