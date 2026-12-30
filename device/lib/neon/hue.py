@@ -58,6 +58,21 @@ def scene_on(light, data):
 TARGET_KEYS = ("entity_id", "area_id", "device_id", "floor_id", "label_id")
 
 
+def _bulb(entry):
+    """One of the sensor's bulbs, as the app uses it (parse_bulbs)."""
+    state, rgb = entry["state"], entry.get("rgb")
+    return {
+        "entity": entry["id"],
+        "name": entry.get("name") or entry["id"].split(".", 1)[-1],
+        "on": state == "on",
+        "by_hand": state == "by_hand",
+        "reach": state in ("on", "off"),
+        "bri": (entry.get("level") or 0) / 100,
+        "rgb": tuple(int(c) for c in rgb) if rgb and len(rgb) == 3 else None,
+        "kelvin": entry.get("kelvin"),
+    }
+
+
 def parse_bulbs(js):
     """sensor.hue_bulbs' /api/states answer -> (whether the Bridge answers, [bulb, ...]):
     {entity, name, on, by_hand, reach (takes commands), bri 0..1, rgb, kelvin}. None
@@ -65,22 +80,7 @@ def parse_bulbs(js):
     attrs = (js or {}).get("attributes") or {}
     if "bulbs" not in attrs:
         return None
-    bulbs = []
-    for b in attrs["bulbs"] or ():
-        state, rgb = b["state"], b.get("rgb")
-        bulbs.append(
-            {
-                "entity": b["id"],
-                "name": b.get("name") or b["id"].split(".", 1)[-1],
-                "on": state == "on",
-                "by_hand": state == "by_hand",
-                "reach": state in ("on", "off"),
-                "bri": (b.get("level") or 0) / 100,
-                "rgb": tuple(int(c) for c in rgb) if rgb and len(rgb) == 3 else None,
-                "kelvin": b.get("kelvin"),
-            }
-        )
-    return bool(attrs.get("bridge")), bulbs
+    return bool(attrs.get("bridge")), [_bulb(entry) for entry in attrs["bulbs"] or ()]
 
 
 def led_colour(light, floor=0.6):
@@ -162,7 +162,7 @@ class Exchange:
             self.buf.extend(chunk)
             if len(self.buf) < MAX_BODY:
                 return None
-            # over the cap: answer with what's here (a light's state is ~1 KB)
+            # over the cap: answer with what's here (~200 bytes a bulb)
         top, _, rest = bytes(self.buf).partition(b"\r\n\r\n")
         status = top.split(b"\r\n", 1)[0].decode().split(" ", 1)[-1] or "NO ANSWER"  # without HTTP/1.x
         return status.split(" ", 1)[0] == "200", status, rest
@@ -289,13 +289,16 @@ class Hue:
         self.next_at = _ticks_add(now_ms, SETTLE_MS)  # see what it did
 
     def _listed(self, body):
-        """A poll's answer; None: it failed. What's known stands until LOST_AFTER fails."""
+        """A poll's answer; None: it failed. A failed one keeps what's known until
+        LOST_AFTER; an answer without a list forgets it at once (Home Assistant is starting)."""
         try:
             listed = parse_bulbs(json.loads(body)) if body is not None else None
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError) as e:
             listed = None
+            if self.bridge is not None:  # once, not every poll
+                print("[neon] hue: bad %s answer: %r" % (self.sensor, e))
         if listed is not None:
             self.bridge, self.bulbs = listed
         elif body is not None or self.fails >= LOST_AFTER:
             self.bridge, self.bulbs = None, []
-        self.lights = {b["entity"]: b for b in self.bulbs}
+        self.lights = {bulb["entity"]: bulb for bulb in self.bulbs}

@@ -122,9 +122,9 @@ def test_conf_rejects_nesting():
 
 
 def test_repo_settings_parse():
-    s = conf.parse(SETTINGS.read_text())
-    assert s["arm_left"] == "photos" and s["utc_offset"] == -5 and s["dst"] == "us"
-    assert s["arm_down"] == "lights" and s["bulbs"] == "sensor.hue_bulbs"
+    settings = conf.parse(SETTINGS.read_text())
+    assert settings["arm_left"] == "photos" and settings["utc_offset"] == -5 and settings["dst"] == "us"
+    assert settings["arm_down"] == "lights" and settings["bulbs"] == "sensor.hue_bulbs"
 
 
 # --- wx ------------------------------------------------------------------
@@ -481,24 +481,24 @@ def test_brick_feed_setting():
 
 
 def test_leds_follow_the_presto_rooms_bulb():
-    s = conf.load("device/settings.yaml", {})
-    assert s["leds_light"] == "light.bedroom_bedroom" and s["leds_floor"] == 1.0
-    assert s["bulbs"] == "sensor.hue_bulbs"
-    assert "lights" not in s  # no list to keep: the Bridge has it
+    settings = conf.load("device/settings.yaml", {})
+    assert settings["leds_light"] == "light.bedroom_bedroom" and settings["leds_floor"] == 1.0
+    assert settings["bulbs"] == "sensor.hue_bulbs"
+    assert "lights" not in settings  # no list to keep: the Bridge has it
 
 
 def test_led_rgb_is_none_until_the_light_is_known():
-    h = hue.Hue("http://ha:8123", "tok")
-    assert h.led_rgb("light.den") is None
-    listed(h, bulb("light.den", "off"))
-    assert h.led_rgb("light.den") == (0, 0, 0)
-    listed(h, bulb("light.den", "on", level=5, rgb=[255, 137, 14]))
-    r, g, b = h.led_rgb("light.den", floor=0.6)
+    hub = hue.Hue("http://ha:8123", "tok")
+    assert hub.led_rgb("light.den") is None
+    listed(hub, bulb("light.den", "off"))
+    assert hub.led_rgb("light.den") == (0, 0, 0)
+    listed(hub, bulb("light.den", "on", level=5, rgb=[255, 137, 14]))
+    r, g, b = hub.led_rgb("light.den", floor=0.6)
     assert r >= int(0.6 * 255) and r > g > b  # a 5 % night light still shows, warm
-    listed(h, bulb("light.den", "by_hand"))
-    assert h.led_rgb("light.den") == (0, 0, 0)  # switched off at the wall is off
-    listed(h, bulb("light.den", "unknown"), bridge=False)
-    assert h.led_rgb("light.den") is None
+    listed(hub, bulb("light.den", "by_hand"))
+    assert hub.led_rgb("light.den") == (0, 0, 0)  # switched off at the wall is off
+    listed(hub, bulb("light.den", "unknown"), bridge=False)
+    assert hub.led_rgb("light.den") is None
 
 
 # --- Home's rare sightings ---------------------------------------------------
@@ -663,8 +663,8 @@ def sensor(*bulbs, bridge=True):
     return {"state": "1", "attributes": {"bridge": bridge, "bulbs": list(bulbs)}}
 
 
-def listed(h, *bulbs, bridge=True):
-    h._listed(json.dumps(sensor(*bulbs, bridge=bridge)))
+def listed(hub, *bulbs, bridge=True):
+    hub._listed(json.dumps(sensor(*bulbs, bridge=bridge)))
 
 
 LAMP_ON = bulb("light.den", "on", level=50, rgb=[255, 167, 87], kelvin=2700)
@@ -791,9 +791,9 @@ class FakeSockets:
 NET_UP = types.SimpleNamespace(up=True)
 
 
-def run_hue(h, passes=200):
+def run_hue(hub, passes=200):
     for t in range(passes):
-        h.step(NET_UP, t)
+        hub.step(NET_UP, t)
 
 
 def test_exchange_steps_through_connect_send_and_a_chunked_answer():
@@ -820,42 +820,42 @@ REFUSED_401 = b"HTTP/1.0 401 Unauthorized\r\n\r\n"
 
 def test_hue_lists_the_bridge_then_sends_a_call_and_reports_it():
     socks = FakeSockets(answer(LAMP_ON), b"HTTP/1.0 200 OK\r\n\r\n[]", answer(bulb("light.den", "off")))
-    h = hue.Hue("http://ha:8123", "tok", sockets=socks)
-    run_hue(h)
-    assert h.bridge is True and h.lights["light.den"]["on"]
+    hub = hue.Hue("http://ha:8123", "tok", sockets=socks)
+    run_hue(hub)
+    assert hub.bridge is True and hub.lights["light.den"]["on"]
     assert socks.made[0].sent.startswith(b"GET /api/states/sensor.hue_bulbs HTTP/1.0\r\n")
-    h.send("turn_on", "light.den", {"brightness_pct": 40}, "scene.rlx")
-    assert h.busy
-    run_hue(h, 1200)  # the call, a moment for the Bridge, then the list again
-    assert not h.busy and h.seq == 1
-    ok, status, _, body, label = h.last
+    hub.send("turn_on", "light.den", {"brightness_pct": 40}, "scene.rlx")
+    assert hub.busy
+    run_hue(hub, 1200)  # the call, a moment for the Bridge, then the list again
+    assert not hub.busy and hub.seq == 1
+    ok, status, _, body, label = hub.last
     assert ok and status == "200 OK" and label == "scene.rlx"
     assert b'"brightness_pct": 40' in body
     call = socks.made[1].sent
     assert call.startswith(b"POST /api/services/light/turn_on HTTP/1.0\r\n") and b"Bearer tok" in call
-    assert not h.lights["light.den"]["on"]
+    assert not hub.lights["light.den"]["on"]
     assert all(s.closed for s in socks.made)
 
 
 def test_hue_keeps_what_it_knew_through_a_blip_then_forgets():
-    h = hue.Hue("http://ha:8123", "tok", sockets=FakeSockets(answer(LAMP_ON), *[REFUSED_401] * 3))
-    run_hue(h)
+    hub = hue.Hue("http://ha:8123", "tok", sockets=FakeSockets(answer(LAMP_ON), *[REFUSED_401] * 3))
+    run_hue(hub)
     for fails in (1, 2):
-        h.next_at = None
-        run_hue(h, 100)
-        assert h.fails == fails and h.lights  # one missed answer isn't a lost light
-    h.next_at = None
-    run_hue(h, 100)
-    assert h.lights == {} and h.bulbs == [] and h.bridge is None
+        hub.next_at = None
+        run_hue(hub, 100)
+        assert hub.fails == fails and hub.lights  # one missed answer isn't a lost light
+    hub.next_at = None
+    run_hue(hub, 100)
+    assert hub.lights == {} and hub.bulbs == [] and hub.bridge is None
 
 
 def test_new_bulbs_appear_and_removed_ones_go():
-    h = hue.Hue("http://ha:8123", "tok")
-    listed(h, LAMP_ON)
-    listed(h, LAMP_ON, bulb("light.attic", "off", name="Attic"))
-    assert [b["name"] for b in h.bulbs] == ["Den", "Attic"]
-    listed(h, bulb("light.attic", "off", name="Attic"))
-    assert list(h.lights) == ["light.attic"]
+    hub = hue.Hue("http://ha:8123", "tok")
+    listed(hub, LAMP_ON)
+    listed(hub, LAMP_ON, bulb("light.attic", "off", name="Attic"))
+    assert [entry["name"] for entry in hub.bulbs] == ["Den", "Attic"]
+    listed(hub, bulb("light.attic", "off", name="Attic"))
+    assert list(hub.lights) == ["light.attic"]
 
 
 # --- one light at a time, never in sync (the user, 2026-11-19) ------------------
@@ -864,9 +864,9 @@ THREE = ["light.den", "light.attic", "light.porch"]
 
 @pytest.fixture
 def three():
-    h = hue.Hue("http://ha:8123", "tok")
-    listed(h, *[bulb(entity, "off") for entity in THREE])
-    return h
+    hub = hue.Hue("http://ha:8123", "tok")
+    listed(hub, *[bulb(entity, "off") for entity in THREE])
+    return hub
 
 
 def test_each_command_names_exactly_one_light(three):
@@ -890,10 +890,10 @@ def test_anything_but_one_of_the_bridges_bulbs_is_refused(three, target):
 
 @pytest.mark.parametrize(("state", "why"), [("by_hand", "OFF AT SWITCH"), ("unknown", "BRIDGE DOWN")])
 def test_a_bulb_out_of_reach_takes_no_command(state, why):
-    h = hue.Hue("http://ha:8123", "tok")
-    listed(h, bulb("light.den", state))
-    assert h.send("turn_on", "light.den") is False and not h.calls
-    assert h.last[1] == why
+    hub = hue.Hue("http://ha:8123", "tok")
+    listed(hub, bulb("light.den", state))
+    assert hub.send("turn_on", "light.den") is False and not hub.calls
+    assert hub.last[1] == why
 
 
 def test_data_cannot_aim_a_command_elsewhere(three):

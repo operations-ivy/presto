@@ -494,6 +494,7 @@ class Lights(Screen):
     CELLS = 20
     KEY_Y, KEY_W, KEY_H, KEY_STEP = 186, 54, 48, 58  # the scene keys, in one row
     PRESS_MS = 300  # a tapped key stays lit at least this long
+    NOTE_MS = 3000  # a refused or failed command is shown this long
     PROMPT = "root@presto:~# ./hue -a"
 
     def __init__(self, ctx):
@@ -513,7 +514,7 @@ class Lights(Screen):
             if entity in lights:
                 return lights[entity]
         bulbs = self.ctx.hue.bulbs
-        return next((b for b in bulbs if b["reach"]), bulbs[0] if bulbs else None)
+        return next((bulb for bulb in bulbs if bulb["reach"]), bulbs[0] if bulbs else None)
 
     def _rows(self):
         """This page's bulbs, and whether the last row is MORE."""
@@ -562,20 +563,20 @@ class Lights(Screen):
             pct = cell * 100 // self.CELLS
             self._queue(light, "turn_on", {"brightness_pct": pct}, "light.turn_on lvl=%d" % pct, None, now)
         elif y >= self.KEY_Y:
-            name, data, _ = hue.SCENES[max(0, min(3, (x - self.ROW_X) // self.KEY_STEP))]
+            name, data, _ = hue.SCENES[max(0, min(len(hue.SCENES) - 1, (x - self.ROW_X) // self.KEY_STEP))]
             self._queue(light, "turn_on", data, "scene." + name.lower(), name, now)
 
     def tick(self, now_ms):
         """Home Assistant's answers, stepped between frames (hue.Exchange)."""
-        lights = self.ctx.hue
-        lights.step(self.ctx.net, now_ms)
-        if lights.seq != self.seq:
-            self.seq = lights.seq
-            ok, status, _, _, _ = lights.last
+        hub = self.ctx.hue
+        hub.step(self.ctx.net, now_ms)
+        if hub.seq != self.seq:
+            self.seq = hub.seq
+            ok, status, _, _, _ = hub.last
             self.note, self.note_at = (None if ok else status), now_ms
-        if self.note is not None and time.ticks_diff(now_ms, self.note_at) > 3000:
+        if self.note is not None and time.ticks_diff(now_ms, self.note_at) > self.NOTE_MS:
             self.note = None
-        if self.pressed is not None and time.ticks_diff(now_ms, self.pressed_at) > self.PRESS_MS and not lights.busy:
+        if self.pressed is not None and time.ticks_diff(now_ms, self.pressed_at) > self.PRESS_MS and not hub.busy:
             self.pressed = None
 
     # --- drawing ---
@@ -626,16 +627,16 @@ class Lights(Screen):
         else:
             self._right(d, "OFF", y + 4, 2, p.dim)
 
-    def _status(self, p, light):
+    def _status(self, p):
         """The top line's right end: what's wrong, if anything is."""
-        lights = self.ctx.hue
+        hub = self.ctx.hue
         if self.note is not None:
             return self.note[:16], p.red
-        if lights.busy:
+        if hub.busy:
             return "TX..", p.amber
-        if lights.bridge is False:
+        if hub.bridge is False:
             return "BRIDGE DOWN", p.red
-        return "%d ON" % sum(1 for b in lights.bulbs if b["on"]), p.dim
+        return "%d ON" % sum(1 for bulb in hub.bulbs if bulb["on"]), p.dim
 
     def draw(self, d, now_ms):
         p = self.ctx.pens
@@ -656,7 +657,7 @@ class Lights(Screen):
             fx.centered(d, "SCANNING.." if waiting else "NO LINK", 100, 2, p.amber if waiting else p.red)
             fx.centered(d, "tap to ask again", 124, 1, p.dim)
             return
-        text, pen = self._status(p, light)
+        text, pen = self._status(p)
         self._right(d, text, 12, 1, pen)
         rows, more = self._rows()
         for i, bulb in enumerate(rows):
