@@ -33,8 +33,9 @@ arm_right: brick
 arm_down: lights       # the Hue lights (fun: the old SIGNAL LOST)
 ha_url: http://bricktop:8123  # Home Assistant, plain HTTP on the LAN; the token is HA_TOKEN in secrets.py
 bulbs: sensor.hue_bulbs  # Home Assistant's list of every bulb on the Hue Bridge: the Lights app fills itself from it
-leds_light: light.bedroom_bedroom  # the Presto's room: the back LEDs follow this bulb, off with it, and the Lights app opens on it; empty: the screen's own
-leds_floor: 1.0        # their brightness at the light's lowest: full, they face the wall
+leds: sprawl           # the back LEDs: sprawl (in step with the cluster cases' LEDs; the user, 2026-12-30), light (follow leds_light) or screen
+leds_light: light.bedroom_bedroom  # the Presto's room: the Lights app opens on this bulb, and with leds: light the back LEDs follow it
+leds_floor: 1.0        # with leds: light, their brightness at the light's lowest: full, they face the wall
 room_port: 8767        # /room.json (Home Assistant) and /metrics (Prometheus) on the LAN; 0: off
 kid_lock: true         # bedside: taps do nothing; hold the padlock (top right) 5 s to unlock or lock
 kid_lock_seconds: 60   # unlocked, it locks again after this long with no touch

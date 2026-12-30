@@ -108,11 +108,14 @@ chimes with a bell envelope at `chirp_volume`.
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
   (`presto_room_*`, `presto_wifi_rssi_dbm`: the Wi-Fi signal while connected, and
   `presto_backlight_level` / `presto_clock_synced`). Served between frames without blocking; `room_port: 0` turns it off.
-- **Back LEDs**: they follow the Hue lamp (`leds_light`), its colour at full
-  saturation and at full brightness (`leds_floor` 1.0, whatever the lamp's level), since they
-  face the wall; dark when it's off. While Home Assistant can't be reached (or
-  there's no `HA_TOKEN`) they change with the screen, at full brightness. The
-  night backlight leaves them on: the LED button switches them off.
+- **Back LEDs** (`leds`): `sprawl` runs the cluster cases' show (`sprawl.py`, from
+  brick-cicd-config's `brick_neon_leds.py`; the user, 2026-12-30): the theme's
+  blue, cyan, violet and pink flowing round, two beats every 2 s, a cyan sweep
+  on the minute, in step with the Sprawl workers by the clock (NTP to a few ms,
+  every hour). Without their half-second glitch every 32 s. `light` follows
+  `leds_light` at full saturation, dark when it's off; `screen` changes with the
+  screen. Full brightness, since they face the wall: the LED button switches
+  them off.
 - **LED kill switch** (`leds.py`): Home's LED button, or over the LAN on the room
   sensor's port: `curl -X POST http://presto:8767/leds/off` (`/leds/on`,
   `/leds/toggle`; `GET /leds` answers `{"on": ...}`; `presto_leds_on` in `/metrics`).

@@ -84,26 +84,53 @@ class Net:
         return {"host": network.hostname(), "ip": self.wlan.ifconfig()[0], "rssi": self.rssi()}
 
 
+def ntp_ms(host="pool.ntp.org"):
+    """ms since 1970 from an NTP server, to a few ms: ntptime keeps whole seconds only."""
+    import socket
+    import struct
+
+    query = bytearray(48)
+    query[0] = 0x1B
+    addr = socket.getaddrinfo(host, 123)[0][-1]
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(1)
+        asked = time.ticks_ms()
+        sock.sendto(query, addr)
+        answer = sock.recv(48)
+        there_and_back = time.ticks_diff(time.ticks_ms(), asked)
+    finally:
+        sock.close()
+    seconds, fraction = struct.unpack("!II", answer[40:48])
+    return (seconds - 2208988800) * 1000 + (fraction * 1000 >> 32) + there_and_back // 2
+
+
 class Clock:
     """UTC from NTP; local time from the forecast's offset, else settings' offset + DST rule."""
 
-    RESYNC_S = 6 * 3600
+    RESYNC_S = 3600  # the LEDs' show drifts out of step with the cluster's after a few hours
+    RETRY_S = 60
 
     def __init__(self, std_hours, rule):
         self.std_hours, self.rule = std_hours, rule
         self.override = None  # seconds, from Open-Meteo
         self.synced_at = None
+        self.next_at = 0  # time.time() of the next sync, once synced
+        self.exact = None  # (ms since 1970, ticks_ms then): the RTC only holds whole seconds
 
     def sync(self, net):
         if not net.up:
             return
-        if self.synced_at is not None and time.time() - self.synced_at < self.RESYNC_S:
+        if self.synced_at is not None and time.time() < self.next_at:
             return
         try:
             import ntptime
 
             ntptime.settime()
             self.synced_at = time.time()
+            self.next_at = self.synced_at + self.RETRY_S  # if the next line fails
+            self.exact = ntp_ms(), time.ticks_ms()
+            self.next_at = self.synced_at + self.RESYNC_S
             log("ntp ok")
         except Exception as e:
             log("ntp:", repr(e))
@@ -111,6 +138,13 @@ class Clock:
     @property
     def valid(self):
         return self.synced_at is not None
+
+    def unix_ms(self, now_ms):
+        """ms since 1970 at now_ms (ticks), or just the ticks until it has synced."""
+        if self.exact is None:
+            return now_ms
+        unix, ticks = self.exact
+        return unix + time.ticks_diff(now_ms, ticks)
 
     def now(self):
         utc = time.time()
