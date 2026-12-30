@@ -479,129 +479,105 @@ class Fun(Screen):
 
 
 class Lights(Screen):
-    """root@presto: the Hue lights through Home Assistant (hue.py), as a hacker's
-    terminal. The big power key toggles, the bar sets the level, and the four scene keys
-    (a 2x2 grid at the bottom) load a scene: a key lights up while its command is on the
-    wire, and stays filled while the lamp is in its scene; then its left and right
-    thirds step the level down and up. Several lights (settings: lights, each with
-    its name): the readout's top line is the light the keys act on and its place
-    (OFFICE 1/3); tap the readout for the next. Every key acts on that one light only,
-    never on several at once (hue.py), and the app opens on the first light each
-    time. (Taps on the top band never get here: it's the way Home.)"""
+    """root@presto: every bulb on the Hue Bridge (hue.py), the pocket edition of the wall
+    panel's LIGHTS. A row each: tap its right side to switch it, its name to pick it; the
+    level bar and the four scene keys act on the picked one only. The list is the Bridge's,
+    so bulbs come and go by themselves. A bulb the Bridge can't reach was switched off by
+    hand: its row says AT SWITCH and takes no command, and it comes back by itself. (Taps
+    on the top band never get here: it's the way Home.)"""
 
     name = "lights"
-    frame_ms = 90
-    POWER = (12, 36, 96, 70)  # x, y, w, h
-    INFO_X, INFO_Y = 118, 38
-    BAR = (12, 114, 216, 18)
+    frame_ms = 120
+    ROW_X, ROW_Y, ROW_W, ROW_H, ROWS = 6, 33, 228, 24, 5
+    SWITCH_X = 158  # a row from here right is its switch
+    BAR = (6, 160, 228, 18)  # x, y, w, h
     CELLS = 20
-    GRID_X, GRID_Y, KEY_W, KEY_H, GAP = 12, 142, 104, 44, 8  # the scene keys, 2x2
+    KEY_Y, KEY_W, KEY_H, KEY_STEP = 186, 54, 48, 58  # the scene keys, in one row
     PRESS_MS = 300  # a tapped key stays lit at least this long
-    STEP_PCT = 10  # a lit scene key's left/right third: the level down/up by this
-    PROMPT = "root@presto:~# ./hue -i"
+    NOTE_MS = 3000  # a refused or failed command is shown this long
+    PROMPT = "root@presto:~# ./hue -a"
 
     def __init__(self, ctx):
         super().__init__(ctx)
-        self.rain = fx.GlyphRain(cols=10, scale=1, top=0, bottom=H, length=(3, 7))
-        self.target = 0
-        self.typed = 0
         self.prompt = 0  # characters of the prompt typed so far
-        self.pressed, self.pressed_at = None, 0  # the tapped key: "PWR", a scene name, or None
-        self.scene = None  # the scene last loaded here: lit, at any level, until the lamp's off
+        self.picked = None  # the bulb the bar and the scenes act on, by entity
+        self.page = 0
+        self.pressed, self.pressed_at = None, 0  # the tapped scene or bulb
         self.seq = 0  # the Hue call results already shown
-        self.status = None  # (text, ok) of the last command, for the readout
-        self.banner, self.banner_at = None, 0  # ("ACCESS GRANTED", ok)
-        self.seen = None  # the light as last drawn, to re-decrypt on a change
+        self.note, self.note_at = None, 0  # a refused or failed command, for a moment
 
     # --- state ---
-    def _entity(self):
-        ents = self.ctx.hue.entities
-        return ents[self.target % len(ents)] if ents else None
-
     def _light(self):
-        e = self._entity()
-        return self.ctx.hue.lights.get(e) if e else None
+        """The picked bulb; else the room's own (leds_light), else the first in reach."""
+        lights = self.ctx.hue.lights
+        for entity in (self.picked, self.ctx.settings.get("leds_light")):
+            if entity in lights:
+                return lights[entity]
+        bulbs = self.ctx.hue.bulbs
+        return next((bulb for bulb in bulbs if bulb["reach"]), bulbs[0] if bulbs else None)
 
-    def _queue(self, service, data, label, key, now_ms):
-        if self._entity():
-            self.ctx.hue.send(service, self._entity(), data, label)
+    def _rows(self):
+        """This page's bulbs, and whether the last row is MORE."""
+        bulbs = self.ctx.hue.bulbs
+        if len(bulbs) <= self.ROWS:
+            return bulbs, False
+        size = self.ROWS - 1
+        self.page %= (len(bulbs) + size - 1) // size
+        return bulbs[self.page * size : (self.page + 1) * size], True
+
+    def _queue(self, light, service, data, label, key, now_ms):
+        if self.ctx.hue.send(service, light["entity"], data, label):
             self.pressed, self.pressed_at = key, now_ms
-
-    def _lit(self, name, data, light):
-        """A scene key is lit while the lamp is in its scene, and the scene last loaded
-        here from its tap until the lamp goes off (at any level: its sides step it)."""
-        return name == self.scene or hue.scene_on(light, data)
-
-    def _side(self, x, i):
-        """-1, 0 or 1: the left third, the middle or the right third of scene key i."""
-        rel = x - (self.GRID_X + (i % 2) * (self.KEY_W + self.GAP))
-        return -1 if rel < self.KEY_W // 3 else (1 if rel >= self.KEY_W * 2 // 3 else 0)
-
-    def _key_at(self, x, y):
-        """The scene key under (x, y), as its SCENES index, or None."""
-        cx = (x - self.GRID_X) // (self.KEY_W + self.GAP)
-        cy = (y - self.GRID_Y) // (self.KEY_H + self.GAP)
-        if 0 <= cx < 2 and 0 <= cy < 2:
-            return cy * 2 + cx
-        return None
 
     # --- input ---
     def enter(self):
         super().enter()
-        self.typed = self.prompt = 0
-        self.target = 0  # the first light (office) on the way in, not the one left last
+        self.prompt = self.page = 0
+        self.picked = self.note = None
         self.ctx.hue.next_at = None  # fresh state on the way in
 
     def tap(self, x, y):
         now = time.ticks_ms()
-        px, py, pw, ph = self.POWER
+        if not self.ctx.hue.bulbs:
+            self.ctx.hue.next_at = None  # nothing listed: ask again now
+            return
+        rows, more = self._rows()
+        row = (y - self.ROW_Y) // self.ROW_H
+        if 0 <= row < len(rows):
+            light = rows[row]
+            self.picked = light["entity"]
+            if x >= self.SWITCH_X:
+                service = "turn_off" if light["on"] else "turn_on"
+                self._queue(light, service, None, "light." + service, light["entity"], now)
+        elif more and row == self.ROWS - 1:
+            self.page += 1
+        elif y >= self.BAR[1] - 4:
+            self._tap_picked(x, y, now)
+        self.dirty = True
+
+    def _tap_picked(self, x, y, now):
+        light = self._light()
         bx, by, bw, bh = self.BAR
-        key = self._key_at(x, y) if y >= self.GRID_Y else None
-        if px <= x < px + pw and py <= y < py + ph:
-            self._queue("toggle", None, "light.toggle", "PWR", now)
-        elif by - 4 <= y < by + bh + 4:
+        if y < by + bh + 4:
             cell = max(1, min(self.CELLS, (x - bx) * self.CELLS // bw + 1))
             pct = cell * 100 // self.CELLS
-            self._queue("turn_on", {"brightness_pct": pct}, "light.turn_on lvl=%d" % pct, None, now)
-        elif key is not None:
-            name, data, _ = hue.SCENES[key]
-            side = self._side(x, key) if self._lit(name, data, self._light()) else 0
-            if side:  # a lit key's sides step the level (the user, 2026-11-06)
-                step = side * self.STEP_PCT
-                self._queue("turn_on", {"brightness_step_pct": step}, "light.turn_on step=%+d" % step, name, now)
-            else:
-                self._queue("turn_on", data, "scene." + name.lower(), name, now)
-                self.scene = name  # lit at once, not after the next poll
-        elif x >= self.INFO_X and py <= y < py + ph and len(self.ctx.hue.entities) > 1:
-            self.target += 1  # the readout: the next light
-            self.typed = 0
-        elif self._light() is None:
-            self.ctx.hue.next_at = None  # tap anywhere: retry now
+            self._queue(light, "turn_on", {"brightness_pct": pct}, "light.turn_on lvl=%d" % pct, None, now)
+        elif y >= self.KEY_Y:
+            name, data, _ = hue.SCENES[max(0, min(len(hue.SCENES) - 1, (x - self.ROW_X) // self.KEY_STEP))]
+            self._queue(light, "turn_on", data, "scene." + name.lower(), name, now)
 
     def tick(self, now_ms):
         """Home Assistant's answers, stepped between frames (hue.Exchange)."""
-        lights = self.ctx.hue
-        lights.step(self.ctx.net, now_ms)
-        if lights.seq != self.seq:
-            self.seq = lights.seq
-            ok, status, ms, _, label = lights.last
-            self.status = ("%s %dMS" % (status, ms), ok)
-            if not ok:
-                self.banner = ("ACCESS DENIED", False)
-                self.scene = None  # it didn't take: only what the lamp reports stays lit
-            elif label == "scene.hax":
-                self.banner = ("ACCESS GRANTED", True)
-            else:
-                self.banner = None
-            self.banner_at = now_ms
-        if self.pressed is not None and time.ticks_diff(now_ms, self.pressed_at) > self.PRESS_MS and not lights.busy:
+        hub = self.ctx.hue
+        hub.step(self.ctx.net, now_ms)
+        if hub.seq != self.seq:
+            self.seq = hub.seq
+            ok, status, _, _, _ = hub.last
+            self.note, self.note_at = (None if ok else status), now_ms
+        if self.note is not None and time.ticks_diff(now_ms, self.note_at) > self.NOTE_MS:
+            self.note = None
+        if self.pressed is not None and time.ticks_diff(now_ms, self.pressed_at) > self.PRESS_MS and not hub.busy:
             self.pressed = None
-        light = self._light()
-        if self.scene is not None and light is not None and not light["on"] and not lights.busy:
-            self.scene = None  # the lamp went off: no scene is lit
-        key = None if light is None else (light["on"], round(light["bri"], 2), light["rgb"])
-        if key != self.seen:
-            self.seen, self.typed = key, 0  # the readout decrypts again
 
     # --- drawing ---
     def _pen(self, rgb, k=1.0):
@@ -613,35 +589,6 @@ class Lights(Screen):
         rgb = hue.led_colour(light, 0.6)
         return self.ctx.pens.faint if rgb == (0, 0, 0) else self._pen(rgb)
 
-    def _heading(self):
-        """The readout's top line: the light the keys act on, and which of how many."""
-        e = self._entity()
-        if e is None:
-            return "> --"
-        n = len(self.ctx.hue.entities)
-        place = " %d/%d" % (self.target % n + 1, n) if n > 1 else ""
-        return "> " + self.ctx.hue.name(e).upper()[: 15 - len(place)] + place
-
-    def _info(self, light):
-        if light is None:
-            return [(self._heading(), "h"), ("STATE UNREACHABLE", "bad"), ("tap to retry", "dim")]
-        if light["rgb"] and light["mode"] in ("xy", "hs", "rgb"):
-            colour = "#%02X%02X%02X" % light["rgb"]
-        elif light["kelvin"]:
-            colour = "%dK" % light["kelvin"]
-        else:
-            colour = "--"
-        lines = [
-            (self._heading(), "h"),
-            ("PWR  " + ("ON" if light["on"] else "OFF"), "ok" if light["on"] else "dim"),
-            ("LVL  %d%%" % round(light["bri"] * 100), "ok"),
-            ("CLR  " + colour, "ok"),
-        ]
-        if self.status is not None:
-            text, ok = self.status
-            lines.append(("< " + text[:15], "ok" if ok else "bad"))
-        return lines
-
     def _box(self, d, x, y, w, h, border, fill=None):
         if fill is not None:
             d.set_pen(fill)
@@ -652,94 +599,103 @@ class Lights(Screen):
         d.rectangle(x, y, 1, h)
         d.rectangle(x + w - 1, y, 1, h)
 
+    def _fit(self, d, text, width):
+        """text at scale 2, cut to width."""
+        while text and d.measure_text(text, 2) > width:
+            text = text[:-1]
+        return text
+
+    def _right(self, d, text, y, scale, pen):
+        d.set_pen(pen)
+        d.text(text, self.ROW_X + self.ROW_W - 6 - d.measure_text(text, scale), y, W, scale)
+
+    def _row(self, d, p, y, light, picked):
+        x, w, h = self.ROW_X, self.ROW_W, self.ROW_H - 2
+        self._box(d, x, y, w, h, p.phosphor if picked else p.line, p.panel if light["reach"] else p.night)
+        lamp = self._lamp_pen(light)
+        self._box(d, x + 6, y + 6, 10, 10, lamp, lamp if light["on"] else None)
+        d.set_pen(p.text if light["reach"] else p.dim)
+        d.text(self._fit(d, light["name"].upper(), self.SWITCH_X - x - 26), x + 22, y + 4, W, 2)
+        if self.pressed == light["entity"]:
+            self._right(d, "...", y + 4, 2, p.amber)
+        elif light["by_hand"]:
+            self._right(d, "AT SWITCH", y + 7, 1, p.cyan)
+        elif not light["reach"]:
+            self._right(d, "??", y + 4, 2, p.faint)
+        elif light["on"]:
+            self._right(d, "%d%%" % round(light["bri"] * 100), y + 4, 2, p.amber)
+        else:
+            self._right(d, "OFF", y + 4, 2, p.dim)
+
+    def _status(self, p):
+        """The top line's right end: what's wrong, if anything is."""
+        hub = self.ctx.hue
+        if self.note is not None:
+            return self.note[:16], p.red
+        if hub.busy:
+            return "TX..", p.amber
+        if hub.bridge is False:
+            return "BRIDGE DOWN", p.red
+        return "%d ON" % sum(1 for bulb in hub.bulbs if bulb["on"]), p.dim
+
     def draw(self, d, now_ms):
         p = self.ctx.pens
-        pens = {"h": p.phosphor, "ok": p.text, "dim": p.phosphor_dim, "bad": p.red}
         d.set_pen(p.night)
         d.clear()
-        self.rain.step_draw(d, p)
         # the prompt, typed once per visit, under Home's arrow
         self.prompt = min(len(self.PROMPT), self.prompt + 2)
         d.set_pen(p.phosphor)
         d.text(self.PROMPT[: self.prompt], 6, 12, W, 1)
-        if self.ctx.hue.busy:
-            d.set_pen(p.amber)
-            d.text("TX..", W - 30, 12, W, 1)
         if not self.ctx.hue.configured:
             fx.centered(d, "NO HA_TOKEN", 100, 2, p.red)
             fx.centered(d, "put HA_TOKEN in secrets.py", 124, 1, p.dim)
             fx.centered(d, "(home-assistant scripts/setup)", 136, 1, p.faint)
             return
         light = self._light()
-        lamp = self._lamp_pen(light)
-        on = bool(light and light["on"])
-        busy = self.ctx.hue.busy
-        # the power key: the lamp's own colour, breathing while on; lit while pressed
-        px, py, pw, ph = self.POWER
-        pressed = self.pressed == "PWR"
-        self._box(d, px, py, pw, ph, lamp if on else p.line, p.phosphor_dim if pressed else p.rgb(2, 10, 6))
-        if on and (now_ms // 600) % 2:
-            self._box(d, px - 1, py - 1, pw + 2, ph + 2, lamp)
-        word = "..." if pressed and busy else ("??" if light is None else ("ON" if on else "OFF"))
-        tw = d.measure_text(word, 4)
-        flicker = 0.1 if on and random.random() < 0.04 else 1.0
-        fx.neon_text(d, p, word, px + (pw - tw) // 2, py + 22, 4, lamp if on else p.faint, p.line, flicker)
-        d.set_pen(p.phosphor_dim)
-        d.text("PWR", px + 4, py + ph - 10, W, 1)
-        # the readout: decrypts into place after any change
-        lines = self._info(light)
-        self.typed = min(sum(len(t) for t, _ in lines), self.typed + 14)
-        left = self.typed
-        for i, (line, kind) in enumerate(lines):
-            shown = line[: max(0, left)]
-            left -= len(line)
-            if left < 0 and shown and len(shown) < len(line):
-                shown = shown[:-1] + random.choice(fx.GLYPHS)
-            d.set_pen(pens[kind])
-            d.text(shown, self.INFO_X, self.INFO_Y + i * 13, W, 1)
-        # the level bar: cells in the lamp's colour
+        if light is None:
+            waiting = self.ctx.hue.fails < hue.LOST_AFTER
+            fx.centered(d, "SCANNING.." if waiting else "NO LINK", 100, 2, p.amber if waiting else p.red)
+            fx.centered(d, "tap to ask again", 124, 1, p.dim)
+            return
+        text, pen = self._status(p)
+        self._right(d, text, 12, 1, pen)
+        rows, more = self._rows()
+        for i, bulb in enumerate(rows):
+            self._row(d, p, self.ROW_Y + i * self.ROW_H, bulb, bulb is light)
+        if more:
+            y = self.ROW_Y + (self.ROWS - 1) * self.ROW_H
+            self._box(d, self.ROW_X, y, self.ROW_W, self.ROW_H - 2, p.line, p.panel)
+            fx.centered(d, "MORE", y + 4, 2, p.text)
+        if light["reach"]:
+            self._controls(d, p, light)
+        elif light["by_hand"]:
+            fx.centered(d, "SWITCHED OFF BY HAND", 178, 2, p.cyan)
+            fx.centered(d, "flip its own switch and it's back", 204, 1, p.dim)
+        else:
+            fx.centered(d, "HUE BRIDGE DOWN", 178, 2, p.red)
+
+    def _controls(self, d, p, light):
+        """The picked bulb's level and scenes."""
         bx, by, bw, bh = self.BAR
         d.set_pen(p.rgb(2, 10, 6))
         d.rectangle(bx, by, bw, bh)
-        lit = int(round((light["bri"] if light else 0) * self.CELLS))
-        cw = bw // self.CELLS
-        for c in range(self.CELLS):
-            d.set_pen(lamp if c < lit else p.line)
-            d.rectangle(bx + c * cw + 1, by + 3, cw - 2, bh - 6)
-        # the scene keys, 2x2: outlined in their colour; filled while the lamp is in the
-        # scene; bright while pressed
+        lamp = self._lamp_pen(light)
+        lit = int(round(light["bri"] * self.CELLS))
+        for cell in range(self.CELLS):
+            left = bx + cell * bw // self.CELLS
+            d.set_pen(lamp if cell < lit else p.line)
+            d.rectangle(left + 1, by + 3, bx + (cell + 1) * bw // self.CELLS - left - 2, bh - 6)
         for i, (name, data, rgb) in enumerate(hue.SCENES):
-            kx = self.GRID_X + (i % 2) * (self.KEY_W + self.GAP)
-            ky = self.GRID_Y + (i // 2) * (self.KEY_H + self.GAP)
-            active = self._lit(name, data, light)
             if self.pressed == name:
                 fill, text = self._pen(rgb), p.night
-            elif active:
+            elif hue.scene_on(light, data):
                 fill, text = self._pen(rgb, 0.45), p.text
             else:
                 fill, text = p.panel, self._pen(rgb)
-            self._box(d, kx, ky, self.KEY_W, self.KEY_H, self._pen(rgb), fill)
-            label = "..." if self.pressed == name and busy else name
+            x = self.ROW_X + i * self.KEY_STEP
+            self._box(d, x, self.KEY_Y, self.KEY_W, self.KEY_H, self._pen(rgb), fill)
             d.set_pen(text)
-            d.text(label, kx + (self.KEY_W - d.measure_text(label, 3)) // 2, ky + (self.KEY_H - 24) // 2, W, 3)
-            if active:  # its sides step the level
-                d.set_pen(text)
-                d.text("-", kx + 5, ky + (self.KEY_H - 16) // 2, W, 2)
-                d.text("+", kx + self.KEY_W - 15, ky + (self.KEY_H - 16) // 2, W, 2)
-        # ACCESS GRANTED / DENIED, for a moment
-        if self.banner is not None:
-            age = time.ticks_diff(now_ms, self.banner_at)
-            if age > 1600:
-                self.banner = None
-            else:
-                text, ok = self.banner
-                d.set_pen(p.night)
-                d.rectangle(0, 92, W, 40)
-                x = (W - d.measure_text(text, 2)) // 2
-                if age < 400 or random.random() < 0.25:
-                    fx.glitch_text(d, p, text, x, 104, 2, 2)
-                else:
-                    fx.neon_text(d, p, text, x, 104, 2, p.phosphor if ok else p.red, p.phosphor_dim if ok else p.line)
+            d.text(name, x + (self.KEY_W - d.measure_text(name, 2)) // 2, self.KEY_Y + (self.KEY_H - 16) // 2, W, 2)
 
 
 class Alerts(Screen):

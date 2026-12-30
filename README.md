@@ -63,21 +63,21 @@ chimes with a bell envelope at `chirp_volume`.
 - **Brick** (right): a Matrix terminal. The cluster feed isn't built yet, so
   for now it shows the Presto itself. Passive only: it never beeps or takes
   over the screen.
-- **Lights** (down): `root@presto`, the Hue lights through Home Assistant as a
-  hacker's terminal. The big power key toggles (it glows in the lamp's own
-  colour), the bar sets the level, the scene keys load BRT, RLX, HAX (phosphor
-  green: ACCESS GRANTED) and NITE. Every command shows the bytes it sent and
-  Home Assistant's answer with its round trip; the readout decrypts into place
-  when the light changes. `lights` in settings lists them, each with its name
-  (`light.lamp2=bedroom, light.living_room_lamp3=living room`). Since the
-  Presto moved to the bedroom (2026-12-04) it lists only the bedroom lamp,
-  LAMP2, and the back LEDs follow it (`leds_light`); the office lamp is
-  brick1982's. The readout's top line is the one the keys act on and its
-  place (`BEDROOM 1/1`); with more than one, tap the readout for the next. **One light at a time, never in
-  sync** (the user, 2026-11-19): every command names exactly one configured
-  light, and `hue.send` refuses a list, a group, `all` or a light not in
-  settings. The app opens on the first light each time. It talks to `ha_url` (plain HTTP on the LAN: a TLS connect stalls the
-  Presto ~3 s) as Home Assistant's Presto user, `HA_TOKEN` in `secrets.py`.
+- **Lights** (down): `root@presto`, every bulb on the Hue Bridge, the pocket
+  edition of brick1982's LIGHTS. A row each, with its colour and level: tap its
+  right side to switch it, its name to pick it; the level bar and the scene
+  keys (BRT, RLX, HAX, NITE) act on the picked one. More than five bulbs: four
+  a page and MORE. Nothing is listed in settings: the rows come from Home
+  Assistant's `sensor.hue_bulbs` (`bulbs`; home-assistant
+  `k8s_config/ha/lights.yaml`), so a new bulb shows up by itself. A bulb the
+  Bridge can't reach was **switched off by hand**: its row says AT SWITCH, it
+  takes no command, and it comes back by itself once it has power. The app
+  opens on `leds_light`, the bulb of the room the Presto is in. **One light at
+  a time, never in sync** (the user, 2026-11-19): every command names exactly
+  one bulb, and `hue.send` refuses a list, a room, `all` or a bulb that isn't
+  on the Bridge. It talks to `ha_url` (plain HTTP on the LAN: a TLS connect
+  stalls the Presto ~3 s) as Home Assistant's Presto user, `HA_TOKEN` in
+  `secrets.py`.
 - **ALERTS** (presto#52): the homelab's pager, from Alertmanager through
   presto-alerts (below), never the phone. What's firing, worst first: a
   severity bar (red critical, amber warning, cyan info), the name and how long
@@ -108,11 +108,14 @@ chimes with a bell envelope at `chirp_volume`.
   `up: false` once the last reading is 5 minutes old) and `/metrics` for Prometheus
   (`presto_room_*`, `presto_wifi_rssi_dbm`: the Wi-Fi signal while connected, and
   `presto_backlight_level` / `presto_clock_synced`). Served between frames without blocking; `room_port: 0` turns it off.
-- **Back LEDs**: they follow the Hue lamp (`leds_light`), its colour at full
-  saturation and at full brightness (`leds_floor` 1.0, whatever the lamp's level), since they
-  face the wall; dark when it's off. While Home Assistant can't be reached (or
-  there's no `HA_TOKEN`) they change with the screen, at full brightness. The
-  night backlight leaves them on: the LED button switches them off.
+- **Back LEDs** (`leds`): `sprawl` runs the cluster cases' show (`sprawl.py`, from
+  brick-cicd-config's `brick_neon_leds.py`; the user, 2026-12-30): the theme's
+  blue, cyan, violet and pink flowing round, two beats every 2 s, a cyan sweep
+  on the minute, in step with the Sprawl workers by the clock (NTP to a few ms,
+  every hour). Without their half-second glitch every 32 s. `light` follows
+  `leds_light` at full saturation, dark when it's off; `screen` changes with the
+  screen. Full brightness, since they face the wall: the LED button switches
+  them off.
 - **LED kill switch** (`leds.py`): Home's LED button, or over the LAN on the room
   sensor's port: `curl -X POST http://presto:8767/leds/off` (`/leds/on`,
   `/leds/toggle`; `GET /leds` answers `{"on": ...}`; `presto_leds_on` in `/metrics`).

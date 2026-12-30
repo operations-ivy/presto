@@ -37,8 +37,9 @@ DEFAULTS = {
     "arm_right": "brick",
     "arm_down": "lights",
     "ha_url": "http://bricktop:8123",  # Home Assistant, plain HTTP on the LAN (hue.py); empty: no lights
-    "lights": "light.lamp",  # the light app's lights, comma-separated, each =name optional
-    "leds_light": "light.lamp",  # the back LEDs follow this light (hue.py); empty: the screen's own
+    "bulbs": "sensor.hue_bulbs",  # Home Assistant's list of the Hue Bridge's bulbs (hue.py)
+    "leds": "screen",  # the back LEDs: sprawl (the cluster cases' show, sprawl.py), light (leds_light) or screen
+    "leds_light": "",  # the room's bulb: the Lights app opens on it, and leds: light follows it
     "leds_floor": 1.0,  # their brightness at the light's lowest: full, they face the wall
     "room_port": 8767,  # /room.json and /metrics for Home Assistant and Prometheus (presto#8); 0: off
     "kid_lock": False,  # taps do nothing until the padlock is held for 5 s (kidlock.py)
@@ -88,14 +89,12 @@ def run(presto, secrets):
 
     ctx.feed = photosync.Feed(s["photo_feed"], s["feed_minutes"] * 60)
     ctx.last_touch = time.ticks_ms()
-    from neon import hue, ota
+    from neon import hue, ota, sprawl
 
-    entities, names = hue.parse_lights(s["lights"])
-    leds_light = str(s["leds_light"] or "").strip()
-    if leds_light and leds_light not in entities:
-        entities.append(leds_light)
-    ctx.hue = hue.Hue(s["ha_url"], getattr(secrets, "HA_TOKEN", ""), entities, names=names)
-    ctx.lamp_rgb = None  # the back LEDs' colour while they follow the light; None: the screen's own
+    leds_light = str(s["leds_light"] or "").strip() if s["leds"] == "light" else ""
+    last_show = 0  # the sprawl show's last frame
+    ctx.hue = hue.Hue(s["ha_url"], getattr(secrets, "HA_TOKEN", ""), s["bulbs"])
+    ctx.lamp_rgb = None  # None: the back LEDs are the screen's own; else the lamp's colour, or the sprawl show's (True)
     leds_floor = s["leds_floor"]
     ctx.ota_shown = False
 
@@ -278,6 +277,11 @@ def run(presto, secrets):
             if time.ticks_diff(now, last_light) > 1000:
                 last_light = now
                 _light(ctx, presto, cur, now)
+            if s["leds"] == "sprawl" and time.ticks_diff(now, last_show) >= sprawl.EVERY_MS:
+                last_show = now
+                ctx.lamp_rgb = True  # not the screen's own
+                for i, rgb in enumerate(sprawl.frame(ctx.clock.unix_ms(now), leds.COUNT)):
+                    presto.set_led_rgb(i, *rgb)
             if leds_light:
                 _follow_lamp(ctx, presto, cur, now, leds_light, leds_floor)
 
